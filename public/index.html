@@ -4,28 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#06b6d4" />
-  <title>VYOMA v2.0 — Autonomous AI Agent</title>
+  <title>VYOMA v3.0 — Autonomous AI Agent</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
   <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
 </head>
-<body>
+<body data-theme="cosmic">
   <div class="app-shell">
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
         <div class="mini-orb"></div>
         <div>
-          <h1>VYOMA <span class="ver-tag">v2.0</span></h1>
+          <h1>VYOMA <span class="ver-tag">v3.0</span></h1>
           <p id="statusSubtitle">Initializing systems...</p>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="xpBadge" class="xp-badge" title="Daily Streak & XP">🔥 1d • 0 XP</span>
+        <button id="themeBtn" class="icon-btn" title="Switch Theme (Cosmic / Violet / Light)">🌌</button>
         <select id="langSelect" title="Voice Language">
           <option value="mr-IN">मराठी</option>
           <option value="hi-IN">हिंदी</option>
-          <option value="en-IN" selected>English</option>
+          <option value="en-IN" selected>EN</option>
         </select>
         <button id="ttsToggle" class="icon-btn active" title="Toggle Voice Output">🔊</button>
       </div>
@@ -41,10 +42,16 @@
     <main id="view-chat" class="view active">
       <div class="mode-strip">
         <button class="mode-pill active" data-mode="general">✨ All-in-One</button>
-        <button class="mode-pill" data-mode="coder">💻 Coder & Builder</button>
+        <button class="mode-pill" data-mode="coder">💻 Coder</button>
         <button class="mode-pill" data-mode="student">🎓 Student</button>
         <button class="mode-pill" data-mode="job">💼 Job & Office</button>
-        <button class="mode-pill" data-mode="mobile">📱 Mobile Actions</button>
+        <button class="mode-pill" data-mode="mobile">📱 Mobile</button>
+      </div>
+
+      <!-- Multi-Chat Session Bar -->
+      <div class="chat-bar">
+        <select id="sessionSelect" title="Switch Chat Session"></select>
+        <button id="newChatBtn" class="chip-btn">➕ New Chat</button>
       </div>
 
       <section class="orb-hero" id="orbHero">
@@ -53,7 +60,7 @@
         <button id="orbButton" class="orb-core" aria-label="Speak to VYOMA">
           <span class="orb-icon">🎙️</span>
         </button>
-        <p id="orbCaption" class="orb-caption">Tap the orb to speak, attach a photo, build code, or plan a goal</p>
+        <p id="orbCaption" class="orb-caption">Speak, attach a Photo/PDF, build apps, or plan a goal</p>
       </section>
 
       <div class="suggestions" id="suggestions">
@@ -66,11 +73,11 @@
       <div id="chatMessages" class="chat-messages"></div>
     </main>
 
-    <!-- View: Studio / Workspace (Files, Live HTML Preview & JS Sandbox Runner!) -->
+    <!-- View: Studio / Workspace -->
     <main id="view-studio" class="view">
       <div class="section-header">
         <h2>⚡ VYOMA Studio (Workspace)</h2>
-        <p>Create, edit, run JS safely, download & live-preview HTML apps</p>
+        <p>Create, edit, run JS safely, download &amp; live-preview HTML apps</p>
       </div>
       <div class="studio-toolbar">
         <button id="newFileBtn" class="chip-btn">➕ New File</button>
@@ -95,11 +102,11 @@
       </div>
     </main>
 
-    <!-- View: Actions (Mobile Device Shortcuts + Web Search + URL Reader) -->
+    <!-- View: Actions -->
     <main id="view-actions" class="view">
       <div class="section-header">
-        <h2>📱 Mobile & Smart Tools</h2>
-        <p>Permission-based device actions & live web tools</p>
+        <h2>📱 Mobile &amp; Smart Tools</h2>
+        <p>Permission-based device actions &amp; live web tools</p>
       </div>
       <div class="action-grid">
         <button class="action-card" data-action="search"><span>🔍</span><strong>Live Web Search</strong><small>Instant answers</small></button>
@@ -107,36 +114,36 @@
         <button class="action-card" data-action="call"><span>📞</span><strong>Phone Call</strong><small>Dial any number</small></button>
         <button class="action-card" data-action="whatsapp"><span>💬</span><strong>WhatsApp</strong><small>Quick message</small></button>
         <button class="action-card" data-action="maps"><span>🗺️</span><strong>Google Maps</strong><small>Navigate anywhere</small></button>
-        <button class="action-card" data-action="youtube"><span>▶️</span><strong>YouTube</strong><small>Search & play</small></button>
+        <button class="action-card" data-action="youtube"><span>▶️</span><strong>YouTube</strong><small>Search &amp; play</small></button>
         <button class="action-card" data-action="email"><span>✉️</span><strong>Send Email</strong><small>Open mail draft</small></button>
         <button class="action-card" data-action="timer"><span>⏱️</span><strong>Focus Timer</strong><small>Study / Pomodoro</small></button>
       </div>
     </main>
 
-    <!-- View: Hub (Goals, Memory, Tasks & Notes) -->
+    <!-- View: Hub (Goals, Memory, Tasks, Notes & Data Control) -->
     <main id="view-notes" class="view">
       <div class="section-header">
-        <h2>🎯 Goals, Memory & Notes</h2>
-        <p>Your personal life OS — saved on your device</p>
+        <h2>🎯 Personal Hub</h2>
+        <p>Goals, Memory, Reminders, Notes &amp; Privacy Control</p>
       </div>
 
       <h3 class="sub-heading">🎯 Active Goal Roadmaps</h3>
-      <div id="goalList" class="item-list" style="margin-bottom:14px"></div>
+      <div id="goalList" class="item-list"></div>
 
-      <h3 class="sub-heading">🧠 VYOMA Memory (Remembers You)</h3>
+      <h3 class="sub-heading">🧠 VYOMA Memory</h3>
       <form id="memoryForm" class="inline-form">
         <input id="memoryInput" type="text" placeholder="e.g. I am studying BE Computer in Pune" required />
         <button type="submit" class="primary-btn">Remember</button>
       </form>
-      <div id="memoryList" class="item-list" style="margin-bottom:14px"></div>
+      <div id="memoryList" class="item-list"></div>
 
-      <h3 class="sub-heading">⏰ Reminders & Tasks</h3>
+      <h3 class="sub-heading">⏰ Reminders &amp; Tasks</h3>
       <form id="taskForm" class="inline-form">
         <input id="taskInput" type="text" placeholder="Add reminder or task..." required />
         <input id="taskTimeInput" type="text" placeholder="Time" class="small-input" />
         <button type="submit" class="primary-btn">Add</button>
       </form>
-      <div id="taskList" class="item-list" style="margin-bottom:14px"></div>
+      <div id="taskList" class="item-list"></div>
 
       <h3 class="sub-heading">📝 Smart Notes</h3>
       <form id="noteForm" class="inline-form">
@@ -144,9 +151,15 @@
         <button type="submit" class="primary-btn">Save</button>
       </form>
       <div id="noteList" class="item-list"></div>
+
+      <h3 class="sub-heading">🔒 Privacy &amp; Data Control</h3>
+      <div class="item-card">
+        <span>Delete all locally saved chats, notes, goals &amp; memory</span>
+        <button id="deleteAllDataBtn" class="chip-btn danger-btn">Delete Data</button>
+      </div>
     </main>
 
-    <!-- View: Plans & Subscription (Razorpay) -->
+    <!-- View: Plans & Subscription -->
     <main id="view-plans" class="view">
       <div class="section-header">
         <h2>💎 VYOMA Subscription Plans</h2>
@@ -155,23 +168,24 @@
       <div id="plansGrid" class="plans-grid"></div>
       <p class="plan-note">
         🔒 Secure payments powered by Razorpay (UPI, GPay, PhonePe, Cards).<br />
+        <a href="/privacy" target="_blank">Privacy Policy</a> • <a href="/terms" target="_blank">Terms of Service</a><br />
         <small>Note: For Google Play Store launch, digital subscriptions must also support Google Play Billing / User Choice Billing.</small>
       </p>
     </main>
 
-    <!-- Attached image preview bar -->
+    <!-- Attached file/image preview bar -->
     <div id="attachPreview" class="attach-preview hidden">
-      <img id="attachThumb" alt="Attached" />
-      <span id="attachName">Image attached</span>
+      <img id="attachThumb" alt="Attached" class="hidden" />
+      <span id="attachName">File attached</span>
       <button type="button" id="attachClearBtn" class="chip-btn">✕</button>
     </div>
 
     <!-- Chat Composer -->
     <form id="chatForm" class="composer">
-      <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
-      <button type="button" id="attachBtn" class="icon-btn" title="Attach Photo / Screenshot (Vision AI)">📎</button>
+      <input type="file" id="attachFileInput" accept="image/*,application/pdf,.txt,.md,.js,.py,.html,.css,.json" class="hidden" />
+      <button type="button" id="attachBtn" class="icon-btn" title="Attach Photo, PDF, or Code File">📎</button>
       <button type="button" id="micBtn" class="icon-btn" title="Voice Input">🎙️</button>
-      <input id="chatInput" type="text" placeholder="Ask VYOMA to build, solve, search, or plan..." autocomplete="off" />
+      <input id="chatInput" type="text" placeholder="Ask VYOMA to build, analyze PDF, search..." autocomplete="off" />
       <button type="submit" id="sendBtn" class="send-btn" title="Send">➤</button>
     </form>
 
@@ -185,6 +199,6 @@
     </nav>
   </div>
 
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

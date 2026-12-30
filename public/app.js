@@ -1,30 +1,55 @@
 (() => {
+  const THEMES = [
+    { id: 'cosmic', icon: '🌌' },
+    { id: 'violet', icon: '🟣' },
+    { id: 'light', icon: '☀️' }
+  ];
+
+  const WELCOME =
+    'नमस्कार! मी VYOMA v3.0 आहे — नवीन ऑरोरा थीम, 📄 PDF/Resume Analyzer, 💬 Multi-Chat History, ⚡ Studio + JS Sandbox, 🔍 Live Web Search, 🎯 Goals, 🧠 Memory आणि सुरक्षित Razorpay Subscriptions सह तयार!';
+
+  const makeSession = (title = 'Main Chat') => ({
+    id: `s_${Date.now()}`,
+    title,
+    previousInteractionId: null,
+    messages: [{ role: 'assistant', text: WELCOME, actions: [] }]
+  });
+
+  const savedSessions = JSON.parse(localStorage.getItem('vyoma_sessions') || '[]');
   const state = {
+    theme: localStorage.getItem('vyoma_theme') || 'cosmic',
     mode: 'general',
     lang: 'en-IN',
     ttsEnabled: true,
-    previousInteractionId: null,
+    sessions: savedSessions.length ? savedSessions : [makeSession()],
+    activeSessionId: null,
     tasks: JSON.parse(localStorage.getItem('vyoma_tasks') || '[]'),
     notes: JSON.parse(localStorage.getItem('vyoma_notes') || '[]'),
     goals: JSON.parse(localStorage.getItem('vyoma_goals') || '[]'),
     memory: JSON.parse(localStorage.getItem('vyoma_memory') || '[]'),
-    chatLog: JSON.parse(localStorage.getItem('vyoma_chat_log') || '[]'),
     stats: JSON.parse(localStorage.getItem('vyoma_stats') || '{"xp":0,"streak":1,"lastDay":""}'),
     plan: JSON.parse(localStorage.getItem('vyoma_plan') || '{"id":"free","name":"Free Starter","dailyLimit":20}'),
     usage: JSON.parse(localStorage.getItem('vyoma_usage') || '{"date":"","count":0}'),
     plans: [],
     razorpayKeyId: 'rzp_live_TfQXrLjDz1z9nO',
-    attachedImage: null,
+    attachment: null,
     activeFile: null,
     timerInterval: null,
     timerRemaining: 0
   };
+  state.activeSessionId = state.sessions[0].id;
+
+  const getActiveSession = () =>
+    state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0];
 
   const els = {
     statusSubtitle: document.getElementById('statusSubtitle'),
     xpBadge: document.getElementById('xpBadge'),
+    themeBtn: document.getElementById('themeBtn'),
     langSelect: document.getElementById('langSelect'),
     ttsToggle: document.getElementById('ttsToggle'),
+    sessionSelect: document.getElementById('sessionSelect'),
+    newChatBtn: document.getElementById('newChatBtn'),
     orbHero: document.getElementById('orbHero'),
     orbButton: document.getElementById('orbButton'),
     orbCaption: document.getElementById('orbCaption'),
@@ -33,7 +58,7 @@
     chatInput: document.getElementById('chatInput'),
     micBtn: document.getElementById('micBtn'),
     attachBtn: document.getElementById('attachBtn'),
-    imageFileInput: document.getElementById('imageFileInput'),
+    attachFileInput: document.getElementById('attachFileInput'),
     attachPreview: document.getElementById('attachPreview'),
     attachThumb: document.getElementById('attachThumb'),
     attachName: document.getElementById('attachName'),
@@ -66,16 +91,30 @@
     noteForm: document.getElementById('noteForm'),
     noteInput: document.getElementById('noteInput'),
     noteList: document.getElementById('noteList'),
+    deleteAllDataBtn: document.getElementById('deleteAllDataBtn'),
     plansGrid: document.getElementById('plansGrid'),
     currentPlanInfo: document.getElementById('currentPlanInfo')
   };
 
   const todayKey = () => new Date().toISOString().slice(0, 10);
+  const saveSessions = () => localStorage.setItem('vyoma_sessions', JSON.stringify(state.sessions.slice(0, 20)));
   const saveTasks = () => localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks));
   const saveNotes = () => localStorage.setItem('vyoma_notes', JSON.stringify(state.notes));
   const saveGoals = () => localStorage.setItem('vyoma_goals', JSON.stringify(state.goals));
   const saveMemory = () => localStorage.setItem('vyoma_memory', JSON.stringify(state.memory));
-  const saveChatLog = () => localStorage.setItem('vyoma_chat_log', JSON.stringify(state.chatLog.slice(-60)));
+
+  const applyTheme = (themeId) => {
+    const found = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    state.theme = found.id;
+    document.body.setAttribute('data-theme', found.id);
+    els.themeBtn.textContent = found.icon;
+    localStorage.setItem('vyoma_theme', found.id);
+  };
+  applyTheme(state.theme);
+  els.themeBtn.addEventListener('click', () => {
+    const idx = THEMES.findIndex((t) => t.id === state.theme);
+    applyTheme(THEMES[(idx + 1) % THEMES.length].id);
+  });
 
   const awardXp = (amount = 10) => {
     const t = todayKey();
@@ -88,10 +127,7 @@
     localStorage.setItem('vyoma_stats', JSON.stringify(state.stats));
     renderXp();
   };
-
-  const renderXp = () => {
-    if (els.xpBadge) els.xpBadge.textContent = `🔥 ${state.stats.streak}d • ${state.stats.xp} XP`;
-  };
+  const renderXp = () => (els.xpBadge.textContent = `🔥 ${state.stats.streak}d • ${state.stats.xp} XP`);
 
   const getTodayCount = () => (state.usage.date === todayKey() ? state.usage.count : 0);
   const incrementUsage = () => {
@@ -109,7 +145,6 @@
   }
 
   const updatePlanBanner = () => {
-    if (!els.currentPlanInfo) return;
     const limitLabel = state.plan.dailyLimit >= 9999 ? 'Unlimited' : `${getTodayCount()} / ${state.plan.dailyLimit}`;
     els.currentPlanInfo.textContent = `Active Plan: ${state.plan.name} (${limitLabel} commands today)`;
   };
@@ -119,29 +154,60 @@
     .then((data) => {
       els.statusSubtitle.textContent = data.geminiConfigured
         ? `Online • ${data.model}`
-        : 'Demo Mode • Add GEMINI_API_KEY in .env';
+        : 'Demo Mode • Add GEMINI_API_KEY';
     })
-    .catch(() => {
-      els.statusSubtitle.textContent = 'Offline Mode';
+    .catch(() => (els.statusSubtitle.textContent = 'Offline Mode'));
+
+  // Multi-Chat Session Rendering
+  const renderSessions = () => {
+    els.sessionSelect.innerHTML = '';
+    state.sessions.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = `💬 ${s.title}`;
+      opt.selected = s.id === state.activeSessionId;
+      els.sessionSelect.appendChild(opt);
     });
+  };
+
+  const renderActiveChat = () => {
+    const session = getActiveSession();
+    els.chatMessages.innerHTML = '';
+    (session.messages || []).forEach((m) => appendBubble(m.role, m.text, m.actions || []));
+    els.suggestions.classList.toggle('hidden', (session.messages || []).length > 1);
+  };
+
+  els.sessionSelect.addEventListener('change', (e) => {
+    state.activeSessionId = e.target.value;
+    renderActiveChat();
+  });
+
+  els.newChatBtn.addEventListener('click', () => {
+    const s = makeSession(`Chat ${state.sessions.length + 1}`);
+    state.sessions.unshift(s);
+    state.activeSessionId = s.id;
+    saveSessions();
+    renderSessions();
+    renderActiveChat();
+  });
 
   const switchTab = (tab) => {
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
     els.chatForm.classList.toggle('hidden', tab !== 'chat');
     if (tab !== 'chat') els.attachPreview.classList.add('hidden');
-    else if (state.attachedImage) els.attachPreview.classList.remove('hidden');
+    else if (state.attachment) els.attachPreview.classList.remove('hidden');
     if (tab === 'studio') loadWorkspaceFiles();
   };
 
-  // Studio / Workspace + JS Sandbox Runner
+  // Studio / Workspace
   const loadWorkspaceFiles = async () => {
     try {
       const res = await fetch('/api/workspace/files');
       const data = await res.json();
       els.fileList.innerHTML = '';
       if (!data.files?.length) {
-        els.fileList.innerHTML = '<div class="item-card"><span style="color:#94a3b8">No files yet. Ask VYOMA in Coder Mode to build an HTML or JS file!</span></div>';
+        els.fileList.innerHTML = '<div class="item-card"><span style="color:var(--muted)">No files yet. Ask VYOMA in Coder Mode to build an HTML or JS file!</span></div>';
         return;
       }
       data.files.forEach((f) => {
@@ -149,8 +215,7 @@
         row.className = 'item-card';
         row.innerHTML = `<div><strong>📄 ${f.name}</strong><small>${f.size} bytes</small></div>`;
         const btns = document.createElement('div');
-        btns.style.display = 'flex';
-        btns.style.gap = '6px';
+        btns.style.cssText = 'display:flex;gap:6px';
         const openBtn = document.createElement('button');
         openBtn.className = 'chip-btn';
         openBtn.textContent = 'Open';
@@ -202,11 +267,12 @@
   els.refreshFilesBtn.addEventListener('click', loadWorkspaceFiles);
 
   els.exportChatBtn.addEventListener('click', () => {
-    const md = state.chatLog.map((m) => `### ${m.role === 'user' ? 'You' : 'VYOMA'}\n${m.text}\n`).join('\n');
-    const blob = new Blob([md || 'No chat history yet.'], { type: 'text/markdown;charset=utf-8' });
+    const session = getActiveSession();
+    const md = session.messages.map((m) => `### ${m.role === 'user' ? 'You' : 'VYOMA'}\n${m.text}\n`).join('\n');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `vyoma-chat-${todayKey()}.md`;
+    a.download = `vyoma-${session.title.replace(/\s+/g, '-').toLowerCase()}.md`;
     a.click();
   });
 
@@ -263,11 +329,34 @@
     els.previewFrame.classList.remove('hidden');
   });
 
-  // Render Goals
+  // Delete All Data (Play Store requirement)
+  els.deleteAllDataBtn.addEventListener('click', () => {
+    if (!confirm('Delete all locally saved chats, notes, goals, reminders & memories?')) return;
+    ['vyoma_sessions', 'vyoma_tasks', 'vyoma_notes', 'vyoma_goals', 'vyoma_memory', 'vyoma_stats'].forEach((k) =>
+      localStorage.removeItem(k)
+    );
+    state.sessions = [makeSession()];
+    state.activeSessionId = state.sessions[0].id;
+    state.tasks = [];
+    state.notes = [];
+    state.goals = [];
+    state.memory = [];
+    state.stats = { xp: 0, streak: 1, lastDay: '' };
+    renderSessions();
+    renderActiveChat();
+    renderTasks();
+    renderNotes();
+    renderGoals();
+    renderMemory();
+    renderXp();
+    alert('All local data deleted.');
+  });
+
+  // Goals & Memory
   const renderGoals = () => {
     els.goalList.innerHTML = state.goals.length
       ? ''
-      : '<div class="item-card"><span style="color:#94a3b8">No goals yet. Ask VYOMA: "Create a 30-day roadmap to learn Python"!</span></div>';
+      : '<div class="item-card"><span style="color:var(--muted)">No goals yet. Ask VYOMA for a 30-day roadmap!</span></div>';
     state.goals.forEach((goal) => {
       const doneCount = goal.steps.filter((s) => s.done).length;
       const pct = goal.steps.length ? Math.round((doneCount / goal.steps.length) * 100) : 0;
@@ -286,12 +375,10 @@
       });
       head.appendChild(delBtn);
       card.appendChild(head);
-
       const bar = document.createElement('div');
       bar.className = 'goal-bar';
       bar.innerHTML = `<div class="goal-fill" style="width:${pct}%"></div>`;
       card.appendChild(bar);
-
       goal.steps.forEach((step, idx) => {
         const label = document.createElement('label');
         label.className = 'goal-step';
@@ -314,11 +401,10 @@
     });
   };
 
-  // Render Memory
   const renderMemory = () => {
     els.memoryList.innerHTML = state.memory.length
       ? ''
-      : '<div class="item-card"><span style="color:#94a3b8">No saved memories yet. Tell VYOMA your name, college, or job!</span></div>';
+      : '<div class="item-card"><span style="color:var(--muted)">No saved memories yet.</span></div>';
     state.memory.forEach((mem, idx) => {
       const row = document.createElement('div');
       row.className = 'item-card';
@@ -347,7 +433,7 @@
     awardXp(5);
   });
 
-  // Razorpay Subscription Plans
+  // Razorpay Subscription Plans with Server-Side Order & Signature Verification
   const loadRazorpaySdk = () =>
     new Promise((resolve) => {
       if (window.Razorpay) return resolve(true);
@@ -365,24 +451,51 @@
       alert('Razorpay SDK could not load. Please check your internet connection.');
       return;
     }
+
+    let orderData = null;
+    try {
+      const oRes = await fetch('/api/payment/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId: plan.id })
+      });
+      orderData = await oRes.json();
+    } catch {}
+
     const rzp = new window.Razorpay({
-      key: state.razorpayKeyId,
-      amount: Math.round(Number(plan.price) * 100),
-      currency: 'INR',
+      key: orderData?.keyId || state.razorpayKeyId,
+      amount: orderData?.amount || Math.round(Number(plan.price) * 100),
+      currency: orderData?.currency || 'INR',
+      ...(orderData?.orderId ? { order_id: orderData.orderId } : {}),
       name: 'VYOMA AI Agent',
       description: `${plan.name} Subscription (${plan.period})`,
-      handler: (response) => {
-        state.plan = {
-          id: plan.id,
-          name: plan.name,
-          dailyLimit: plan.dailyLimit,
-          paymentId: response.razorpay_payment_id,
-          activatedAt: new Date().toISOString()
-        };
-        localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
-        updatePlanBanner();
-        renderPlans();
-        addMessage('assistant', `🎉 ${plan.name} activated! Payment ID: ${response.razorpay_payment_id}`);
+      handler: async (response) => {
+        try {
+          const vRes = await fetch('/api/payment/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...response, planId: plan.id })
+          });
+          const verified = await vRes.json();
+          if (!verified.verified) {
+            alert('Payment verification failed. Please contact support.');
+            return;
+          }
+          state.plan = {
+            id: plan.id,
+            name: plan.name,
+            dailyLimit: plan.dailyLimit,
+            paymentId: response.razorpay_payment_id,
+            mode: verified.mode,
+            activatedAt: new Date().toISOString()
+          };
+          localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
+          updatePlanBanner();
+          renderPlans();
+          addMessage('assistant', `🎉 ${plan.name} activated! Payment ID: ${response.razorpay_payment_id}`);
+        } catch (e) {
+          alert(`Verification error: ${e.message}`);
+        }
       },
       theme: { color: '#06b6d4' }
     });
@@ -390,7 +503,6 @@
   };
 
   const renderPlans = () => {
-    if (!els.plansGrid) return;
     els.plansGrid.innerHTML = '';
     state.plans.forEach((plan) => {
       const isActive = state.plan.id === plan.id;
@@ -426,25 +538,52 @@
     })
     .catch(() => {});
 
-  // Vision Image Attachment
-  els.attachBtn.addEventListener('click', () => els.imageFileInput.click());
-  els.imageFileInput.addEventListener('change', (e) => {
+  // Image + PDF + Text/Code Attachment
+  els.attachBtn.addEventListener('click', () => els.attachFileInput.click());
+  els.attachFileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result);
-      const base64 = dataUrl.split(',')[1];
-      state.attachedImage = { base64, mimeType: file.type || 'image/jpeg', name: file.name, dataUrl };
-      els.attachThumb.src = dataUrl;
-      els.attachName.textContent = file.name;
-      els.attachPreview.classList.remove('hidden');
-    };
-    reader.readAsDataURL(file);
+    const isImage = file.type.startsWith('image/');
+    const isPdf = file.type === 'application/pdf';
+    if (isImage || isPdf) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result);
+        state.attachment = {
+          kind: isImage ? 'image' : 'pdf',
+          base64: dataUrl.split(',')[1],
+          mimeType: file.type,
+          name: file.name
+        };
+        if (isImage) {
+          els.attachThumb.src = dataUrl;
+          els.attachThumb.classList.remove('hidden');
+        } else {
+          els.attachThumb.classList.add('hidden');
+        }
+        els.attachName.textContent = `${isPdf ? '📄 ' : ''}${file.name}`;
+        els.attachPreview.classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    } else {
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.attachment = {
+          kind: 'text',
+          textContent: String(reader.result).slice(0, 10000),
+          name: file.name
+        };
+        els.attachThumb.classList.add('hidden');
+        els.attachName.textContent = `📝 ${file.name}`;
+        els.attachPreview.classList.remove('hidden');
+      };
+      reader.readAsText(file);
+    }
   });
+
   els.attachClearBtn.addEventListener('click', () => {
-    state.attachedImage = null;
-    els.imageFileInput.value = '';
+    state.attachment = null;
+    els.attachFileInput.value = '';
     els.attachPreview.classList.add('hidden');
   });
 
@@ -486,50 +625,39 @@
     const type = action.type;
     const value = String(action.value || '').trim();
     const extra = String(action.extra || '').trim();
-
     if (type === 'call_number') {
       const url = `tel:${value.replace(/\s+/g, '')}`;
       if (native?.openUrl) native.openUrl(url);
       else window.location.href = url;
     } else if (type === 'whatsapp') {
       const phone = value.replace(/[^\d]/g, '');
-      const url = phone
-        ? `https://wa.me/${phone}?text=${encodeURIComponent(extra || 'Hi!')}`
-        : `https://wa.me/?text=${encodeURIComponent(extra || 'Hi!')}`;
-      window.open(url, '_blank', 'noopener');
+      window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(extra || 'Hi!')}` : `https://wa.me/?text=${encodeURIComponent(extra || 'Hi!')}`, '_blank', 'noopener');
     } else if (type === 'open_maps') {
       window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value || 'Pune')}`, '_blank', 'noopener');
     } else if (type === 'web_search') {
       window.open(`https://www.google.com/search?q=${encodeURIComponent(value)}`, '_blank', 'noopener');
     } else if (type === 'compose_email') {
       window.location.href = `mailto:${encodeURIComponent(value)}?subject=${encodeURIComponent(extra || 'Message from VYOMA')}`;
-    } else if (type === 'open_url') {
-      if (value.startsWith('http://') || value.startsWith('https://')) window.open(value, '_blank', 'noopener');
-    } else if (type === 'set_timer') {
-      startTimer(Number(value) || 300);
-    } else if (type === 'write_file') {
+    } else if (type === 'open_url' && (value.startsWith('http://') || value.startsWith('https://'))) {
+      window.open(value, '_blank', 'noopener');
+    } else if (type === 'set_timer') startTimer(Number(value) || 300);
+    else if (type === 'write_file') {
       switchTab('studio');
       openWorkspaceFile(value);
-    } else if (type === 'list_files') {
-      switchTab('studio');
-    } else if (type === 'create_goal') {
-      switchTab('notes');
-    } else if (type === 'save_memory') {
-      switchTab('notes');
-    } else if (type === 'add_note') {
+    } else if (type === 'list_files') switchTab('studio');
+    else if (type === 'create_goal' || type === 'save_memory') switchTab('notes');
+    else if (type === 'add_note') {
       state.notes.unshift({ id: Date.now(), text: value, createdAt: new Date().toLocaleString() });
       saveNotes();
       renderNotes();
-      addMessage('assistant', `📝 Note saved: "${value}"`);
     } else if (type === 'add_reminder') {
       state.tasks.unshift({ id: Date.now(), text: value, time: extra || 'Today', done: false });
       saveTasks();
       renderTasks();
-      addMessage('assistant', `⏰ Reminder added: "${value}" (${extra || 'Today'})`);
     }
   };
 
-  const addMessage = (role, text, actions = [], log = true) => {
+  const appendBubble = (role, text, actions = []) => {
     const bubble = document.createElement('div');
     bubble.className = `msg ${role}`;
     bubble.textContent = text;
@@ -550,16 +678,23 @@
     }
     els.chatMessages.appendChild(bubble);
     document.getElementById('view-chat').scrollTop = document.getElementById('view-chat').scrollHeight;
-    if (log) {
-      state.chatLog.push({ role, text });
-      saveChatLog();
+  };
+
+  const addMessage = (role, text, actions = []) => {
+    const session = getActiveSession();
+    session.messages.push({ role, text, actions });
+    if (role === 'user' && session.messages.length === 2) {
+      session.title = text.slice(0, 22) + (text.length > 22 ? '…' : '');
+      renderSessions();
     }
+    saveSessions();
+    appendBubble(role, text, actions);
   };
 
   const sendMessage = async (rawText) => {
     const text = String(rawText || '').trim();
-    const img = state.attachedImage;
-    if (!text && !img) return;
+    const att = state.attachment;
+    if (!text && !att) return;
 
     if (state.plan.dailyLimit < 9999 && getTodayCount() >= state.plan.dailyLimit) {
       addMessage('assistant', `💎 तुमची आजची ${state.plan.name} मर्यादा (${state.plan.dailyLimit} कमांड्स) पूर्ण झाली आहे. Unlimited वापरण्यासाठी Plans टॅबमधून Upgrade करा!`);
@@ -568,31 +703,40 @@
     incrementUsage();
     awardXp(10);
 
+    const session = getActiveSession();
     els.suggestions.classList.add('hidden');
-    addMessage('user', img ? `🖼️ [${img.name}] ${text}` : text);
+    addMessage('user', att ? `📎 [${att.name}] ${text || 'Analyze this file'}` : text);
     els.chatInput.value = '';
-    state.attachedImage = null;
-    els.imageFileInput.value = '';
+    state.attachment = null;
+    els.attachFileInput.value = '';
     els.attachPreview.classList.add('hidden');
     els.orbHero.classList.add('thinking');
-    els.orbCaption.textContent = 'VYOMA v2.0 is thinking & acting...';
+    els.orbCaption.textContent = 'VYOMA v3.0 is thinking & acting...';
+
+    const finalText =
+      att?.kind === 'text' ? `${text || 'Analyze this file:'}\n\n--- ${att.name} ---\n${att.textContent}` : text;
 
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: text,
+          message: finalText,
           mode: state.mode,
           memory: state.memory,
-          previousInteractionId: state.previousInteractionId,
-          ...(img ? { imageBase64: img.base64, imageMimeType: img.mimeType } : {})
+          previousInteractionId: session.previousInteractionId,
+          ...(att && (att.kind === 'image' || att.kind === 'pdf')
+            ? { attachmentBase64: att.base64, attachmentMimeType: att.mimeType }
+            : {})
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
 
-      if (data.interactionId) state.previousInteractionId = data.interactionId;
+      if (data.interactionId) {
+        session.previousInteractionId = data.interactionId;
+        saveSessions();
+      }
       const notes = [];
       if (data.savedFiles?.length) notes.push(`⚡ Studio: ${data.savedFiles.join(', ')}`);
 
@@ -609,11 +753,7 @@
           renderTasks();
         }
         if (act.type === 'create_goal' && act.value) {
-          const steps = String(act.extra || '')
-            .split('|')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .map((t) => ({ text: t, done: false }));
+          const steps = String(act.extra || '').split('|').map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, done: false }));
           state.goals.unshift({ id: Date.now(), title: act.value, steps: steps.length ? steps : [{ text: 'Start Step 1', done: false }] });
           saveGoals();
           renderGoals();
@@ -627,14 +767,13 @@
         }
       });
 
-      const suffix = notes.length ? `\n\n${notes.join('\n')}` : '';
-      addMessage('assistant', `${data.reply}${suffix}`, data.actions || []);
+      addMessage('assistant', `${data.reply}${notes.length ? `\n\n${notes.join('\n')}` : ''}`, data.actions || []);
       speak(data.reply);
     } catch (err) {
       addMessage('assistant', `⚠️ Error: ${err.message}`);
     } finally {
       els.orbHero.classList.remove('thinking');
-      els.orbCaption.textContent = 'Tap the orb to speak, attach a photo, build code, or plan a goal';
+      els.orbCaption.textContent = 'Speak, attach a Photo/PDF, build apps, or plan a goal';
     }
   };
 
@@ -642,15 +781,8 @@
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
   const startVoice = () => {
-    if (!SpeechRecognition) {
-      addMessage('assistant', 'Voice input is not supported in this browser. Please type.');
-      return;
-    }
-    if (recognition) {
-      recognition.stop();
-      recognition = null;
-      return;
-    }
+    if (!SpeechRecognition) return addMessage('assistant', 'Voice input not supported in this browser.');
+    if (recognition) { recognition.stop(); recognition = null; return; }
     recognition = new SpeechRecognition();
     recognition.lang = state.lang;
     recognition.interimResults = false;
@@ -661,17 +793,12 @@
       if (spoken) sendMessage(spoken);
     };
     recognition.onerror = () => (els.orbCaption.textContent = 'Could not hear clearly. Tap again.');
-    recognition.onend = () => {
-      els.orbHero.classList.remove('listening');
-      recognition = null;
-    };
+    recognition.onend = () => { els.orbHero.classList.remove('listening'); recognition = null; };
     recognition.start();
   };
 
   const renderTasks = () => {
-    els.taskList.innerHTML = state.tasks.length
-      ? ''
-      : '<div class="item-card"><span style="color:#94a3b8">No reminders yet.</span></div>';
+    els.taskList.innerHTML = state.tasks.length ? '' : '<div class="item-card"><span style="color:var(--muted)">No reminders yet.</span></div>';
     state.tasks.forEach((t) => {
       const row = document.createElement('div');
       row.className = 'item-card';
@@ -691,9 +818,7 @@
   };
 
   const renderNotes = () => {
-    els.noteList.innerHTML = state.notes.length
-      ? ''
-      : '<div class="item-card"><span style="color:#94a3b8">No notes saved yet.</span></div>';
+    els.noteList.innerHTML = state.notes.length ? '' : '<div class="item-card"><span style="color:var(--muted)">No notes saved yet.</span></div>';
     state.notes.forEach((n) => {
       const row = document.createElement('div');
       row.className = 'item-card';
@@ -711,11 +836,7 @@
     });
   };
 
-  // Listeners
-  els.chatForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    sendMessage(els.chatInput.value);
-  });
+  els.chatForm.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(els.chatInput.value); });
   els.orbButton.addEventListener('click', startVoice);
   els.micBtn.addEventListener('click', startVoice);
   els.langSelect.addEventListener('change', (e) => (state.lang = e.target.value));
@@ -725,7 +846,6 @@
     els.ttsToggle.textContent = state.ttsEnabled ? '🔊' : '🔇';
     if (!state.ttsEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   });
-
   document.querySelectorAll('.mode-pill').forEach((p) =>
     p.addEventListener('click', () => {
       document.querySelectorAll('.mode-pill').forEach((x) => x.classList.remove('active'));
@@ -733,15 +853,8 @@
       state.mode = p.dataset.mode;
     })
   );
-
-  document.querySelectorAll('.suggest-chip').forEach((c) =>
-    c.addEventListener('click', () => sendMessage(c.dataset.prompt))
-  );
-
-  document.querySelectorAll('.nav-btn').forEach((b) =>
-    b.addEventListener('click', () => switchTab(b.dataset.tab))
-  );
-
+  document.querySelectorAll('.suggest-chip').forEach((c) => c.addEventListener('click', () => sendMessage(c.dataset.prompt)));
+  document.querySelectorAll('.nav-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.querySelectorAll('.action-card').forEach((card) =>
     card.addEventListener('click', async () => {
       const kind = card.dataset.action;
@@ -751,37 +864,21 @@
         switchTab('chat');
         addMessage('user', `🔍 Search: ${q}`);
         try {
-          const r = await fetch('/api/tools/web-search', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: q })
-          });
+          const r = await fetch('/api/tools/web-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) });
           const data = await r.json();
-          const summary = data.results?.length
-            ? data.results.map((x) => `• ${x.snippet}`).join('\n')
-            : 'No instant results found. Opening Google Search!';
-          addMessage('assistant', summary, [{ type: 'web_search', label: `Open Google: ${q}`, value: q }]);
+          addMessage('assistant', data.results?.length ? data.results.map((x) => `• ${x.snippet}`).join('\n') : 'No instant results found.', [{ type: 'web_search', label: `Open Google: ${q}`, value: q }]);
           awardXp(5);
-        } catch (e) {
-          addMessage('assistant', `⚠️ ${e.message}`);
-        }
+        } catch (e) { addMessage('assistant', `⚠️ ${e.message}`); }
       } else if (kind === 'summarize') {
         const url = prompt('Paste webpage URL (https://...):');
         if (!url) return;
         switchTab('chat');
-        addMessage('user', `🌍 Summarize: ${url}`);
         try {
-          const r = await fetch('/api/tools/fetch-url', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url })
-          });
+          const r = await fetch('/api/tools/fetch-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
           const data = await r.json();
           if (!r.ok) throw new Error(data.error);
           sendMessage(`Summarize this webpage (${url}) concisely in bullet points:\n\n${data.text}`);
-        } catch (e) {
-          addMessage('assistant', `⚠️ ${e.message}`);
-        }
+        } catch (e) { addMessage('assistant', `⚠️ ${e.message}`); }
       } else if (kind === 'call') {
         const phone = prompt('Enter phone number:');
         if (phone) executeAction({ type: 'call_number', value: phone });
@@ -814,7 +911,6 @@
     saveTasks();
     renderTasks();
   });
-
   els.noteForm.addEventListener('submit', (e) => {
     e.preventDefault();
     state.notes.unshift({ id: Date.now(), text: els.noteInput.value.trim(), createdAt: new Date().toLocaleString() });
@@ -824,14 +920,10 @@
   });
 
   renderXp();
+  renderSessions();
+  renderActiveChat();
   renderGoals();
   renderMemory();
   renderTasks();
   renderNotes();
-  addMessage(
-    'assistant',
-    'नमस्कार! मी VYOMA v2.0 आहे — तुमचा Autonomous AI Agent! आता माझ्याकडे ⚡ Studio + JS Code Runner, Live HTML Preview, 📎 Vision AI, 🔍 Live Web Search, 🎯 Goal Roadmap Planner, 🧠 Long-Term Memory, आणि 🔥 Daily Streak & XP आहे!',
-    [],
-    false
-  );
 })();

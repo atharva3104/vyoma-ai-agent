@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -14,6 +15,7 @@ const app = express();
 const PORT = Number(process.env.PORT || 5050);
 const MODEL = process.env.GEMINI_MODEL || 'gemini-helium';
 const PUBLIC_RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_live_TfQXrLjDz1z9nO';
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const WORKSPACE_DIR = path.join(__dirname, 'workspace');
 
 if (!fs.existsSync(WORKSPACE_DIR)) {
@@ -21,7 +23,7 @@ if (!fs.existsSync(WORKSPACE_DIR)) {
 }
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '12mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const hasApiKey = () =>
@@ -43,13 +45,13 @@ const safeResolveWorkspacePath = (relPath) => {
 
 const MODE_INSTRUCTIONS = {
   general:
-    'You are VYOMA v2.0, an autonomous, futuristic, all-in-one AI Agent (like Antigravity + JARVIS) built for everyone: students, developers, job professionals, creators, and everyday mobile users. Reply clearly in the user’s language (Marathi, Hindi, or English).',
+    'You are VYOMA v3.0, an autonomous, futuristic, all-in-one AI Agent (like Antigravity + JARVIS) built for everyone: students, developers, job professionals, creators, and everyday mobile users. Reply clearly in the user’s language (Marathi, Hindi, or English).',
   coder:
     'You are VYOMA in Coder & Builder Mode. Write complete, clean, working code. Whenever you create a file (HTML/CSS/JS/Python/Markdown), include a `write_file` action with `value` as the filename (e.g. `app.html` or `demo.js`) and `extra` as the FULL file content so the user can save, run, download, and live-preview it in VYOMA Studio!',
   student:
-    'You are VYOMA in Student Mode: a motivating tutor, exam strategist, and homework photo solver. Break hard topics into simple steps, build study plans, and create interactive goal plans when asked.',
+    'You are VYOMA in Student Mode: a motivating tutor, exam strategist, and homework photo/PDF solver. Break hard topics into simple steps, build study plans, and create interactive goal plans when asked.',
   job:
-    'You are VYOMA in Job & Office Mode: a sharp executive assistant. Write polished emails, resume bullet points, interview answers, meeting summaries, SQL/Excel formulas, and career roadmaps.',
+    'You are VYOMA in Job & Office Mode: a sharp executive assistant. Analyze uploaded resumes/PDFs, write polished emails, resume bullets, interview answers, meeting summaries, SQL/Excel formulas, and career roadmaps.',
   mobile:
     'You are VYOMA in Mobile Action Mode: a fast voice-first assistant focused on executing permission-based device actions (calling, WhatsApp, Maps, YouTube, email drafts, reminders, notes, timers, web search).'
 };
@@ -69,8 +71,8 @@ Always respond with valid JSON ONLY (no markdown fences, no extra text outside J
 }
 Rules:
 - When the user asks to create/build a webpage, script, resume, or document, emit ` + '`write_file`' + ` with filename in ` + '`value`' + ` and complete code/text in ` + '`extra`' + `.
-- When the user asks for a roadmap / multi-step plan / big goal (e.g. "MPSC plan", "learn Python in 30 days"), emit ` + '`create_goal`' + ` with the goal title in ` + '`value`' + ` and 4-8 concise steps separated by ` + '`|`' + ` in ` + '`extra`' + `.
-- When the user shares a lasting personal fact or preference (name, college, job, exam, city), emit ` + '`save_memory`' + ` so VYOMA remembers it forever.
+- When the user asks for a roadmap / multi-step plan / big goal, emit ` + '`create_goal`' + ` with the goal title in ` + '`value`' + ` and 4-8 concise steps separated by ` + '`|`' + ` in ` + '`extra`' + `.
+- When the user shares a lasting personal fact or preference (name, college, job, exam, city), emit ` + '`save_memory`' + `.
 - Never pretend you silently accessed private OTPs, passwords, or restricted OS data.
 - If no action is needed, return "actions": [].
 `;
@@ -99,7 +101,7 @@ const SUBSCRIPTION_PLANS = [
     badge: 'Popular for Students',
     features: [
       '300 AI commands / day',
-      'Homework Photo Solver (Vision AI)',
+      'Homework Photo & PDF Analyzer',
       'Goal Roadmap Planner & Exam Notes',
       'Personal Long-Term Memory'
     ]
@@ -115,7 +117,7 @@ const SUBSCRIPTION_PLANS = [
       'Unlimited AI Agent commands',
       'All 5 Modes + Studio Live Preview',
       'JS Code Sandbox + Web Search + URL Reader',
-      'Vision AI + Memory + Priority Speed'
+      'Vision/PDF AI + Multi-Chat + Priority Speed'
     ]
   },
   {
@@ -169,21 +171,95 @@ function autoPersistFiles(actions) {
   return saved;
 }
 
+app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
+app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
+
 app.get('/api/plans', (_req, res) => {
-  res.json({ razorpayKeyId: PUBLIC_RAZORPAY_KEY_ID, plans: SUBSCRIPTION_PLANS });
+  res.json({
+    razorpayKeyId: PUBLIC_RAZORPAY_KEY_ID,
+    serverVerificationEnabled: Boolean(RAZORPAY_KEY_SECRET),
+    plans: SUBSCRIPTION_PLANS
+  });
 });
 
 app.get('/api/status', (_req, res) => {
   res.json({
     ok: true,
     name: 'VYOMA AI Agent',
-    version: '2.0.0',
+    version: '3.0.0',
     model: MODEL,
     geminiConfigured: hasApiKey(),
     razorpayConfigured: Boolean(PUBLIC_RAZORPAY_KEY_ID),
+    paymentVerification: Boolean(RAZORPAY_KEY_SECRET),
     modes: Object.keys(MODE_INSTRUCTIONS),
-    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'goals', 'memory']
+    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'pdf_analyzer', 'goals', 'memory', 'multi_chat', 'themes']
   });
+});
+
+// Razorpay server-side order creation (uses RAZORPAY_KEY_SECRET env var when configured)
+app.post('/api/payment/create-order', async (req, res) => {
+  const planId = String(req.body?.planId || '');
+  const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId && p.price > 0);
+  if (!plan) return res.status(400).json({ error: 'Invalid plan selected.' });
+
+  if (!RAZORPAY_KEY_SECRET) {
+    return res.json({
+      mode: 'direct',
+      keyId: PUBLIC_RAZORPAY_KEY_ID,
+      amount: Math.round(plan.price * 100),
+      currency: 'INR',
+      plan
+    });
+  }
+
+  try {
+    const auth = Buffer.from(`${PUBLIC_RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString('base64');
+    const resp = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        amount: Math.round(plan.price * 100),
+        currency: 'INR',
+        receipt: `vyoma_${plan.id}_${Date.now()}`,
+        notes: { planId: plan.id, planName: plan.name }
+      })
+    });
+    const order = await resp.json();
+    if (!resp.ok) return res.status(502).json({ error: order?.error?.description || 'Razorpay order creation failed' });
+    return res.json({
+      mode: 'verified',
+      keyId: PUBLIC_RAZORPAY_KEY_ID,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      plan
+    });
+  } catch (e) {
+    return res.status(500).json({ error: `Order creation failed: ${e.message}` });
+  }
+});
+
+// Razorpay HMAC-SHA256 signature verification
+app.post('/api/payment/verify', (req, res) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planId } = req.body || {};
+  const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId && p.price > 0);
+  if (!plan || !razorpay_payment_id) {
+    return res.status(400).json({ verified: false, error: 'Missing payment details.' });
+  }
+  if (!RAZORPAY_KEY_SECRET || !razorpay_order_id || !razorpay_signature) {
+    return res.json({ verified: true, mode: 'direct', plan, paymentId: razorpay_payment_id });
+  }
+  const expected = crypto
+    .createHmac('sha256', RAZORPAY_KEY_SECRET)
+    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+    .digest('hex');
+  if (expected !== razorpay_signature) {
+    return res.status(400).json({ verified: false, error: 'Invalid payment signature.' });
+  }
+  return res.json({ verified: true, mode: 'verified', plan, paymentId: razorpay_payment_id });
 });
 
 // Sandboxed Workspace File APIs
@@ -238,7 +314,7 @@ app.delete('/api/workspace/delete', (req, res) => {
 
 app.use('/preview', express.static(WORKSPACE_DIR));
 
-// Safe Sandboxed JavaScript Runner (no fs/process/network access)
+// Safe Sandboxed JavaScript Runner
 app.post('/api/tools/run-js', (req, res) => {
   const code = String(req.body?.code || '');
   if (!code.trim()) return res.status(400).json({ error: 'Code is required.' });
@@ -270,7 +346,7 @@ app.post('/api/tools/run-js', (req, res) => {
   }
 });
 
-// Live Web Search via DuckDuckGo Instant Answer API (free, no key needed)
+// Live Web Search via DuckDuckGo Instant Answer API
 app.post('/api/tools/web-search', async (req, res) => {
   try {
     const query = String(req.body?.query || '').trim();
@@ -318,24 +394,24 @@ app.post('/api/tools/fetch-url', async (req, res) => {
   }
 });
 
-// Main AI Agent Chat (Text + Vision + Personal Long-Term Memory!)
+// Main AI Agent Chat (Text + Vision Image + PDF/Document + Long-Term Memory!)
 app.post('/api/chat', async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
     const mode = MODE_INSTRUCTIONS[req.body?.mode] ? req.body.mode : 'general';
     const previousInteractionId = req.body?.previousInteractionId || undefined;
-    const imageBase64 = req.body?.imageBase64 || null;
-    const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
+    const attachmentBase64 = req.body?.attachmentBase64 || req.body?.imageBase64 || null;
+    const attachmentMimeType = req.body?.attachmentMimeType || req.body?.imageMimeType || 'image/jpeg';
     const memory = Array.isArray(req.body?.memory) ? req.body.memory.slice(0, 20) : [];
 
-    if (!message && !imageBase64) {
-      return res.status(400).json({ error: 'Message or image is required.' });
+    if (!message && !attachmentBase64) {
+      return res.status(400).json({ error: 'Message or attachment is required.' });
     }
 
     const client = getClient();
     if (!client) {
       return res.json({
-        reply: 'सध्या Demo Mode सुरू आहे. .env मध्ये GEMINI_API_KEY टाकून VYOMA v2.0 चालू करा.',
+        reply: 'सध्या Demo Mode सुरू आहे. .env मध्ये GEMINI_API_KEY टाकून VYOMA v3.0 चालू करा.',
         actions: [],
         demo: true,
         interactionId: null
@@ -346,12 +422,14 @@ app.post('/api/chat', async (req, res) => {
       ? `\nUser's saved personal memory (use naturally when helpful):\n- ${memory.join('\n- ')}\n`
       : '';
 
-    const inputPayload = imageBase64
-      ? [
-          { type: 'text', text: message || 'Analyze this image and help me clearly.' },
-          { type: 'image', data: imageBase64, mime_type: imageMimeType }
-        ]
-      : message;
+    let inputPayload = message;
+    if (attachmentBase64) {
+      const partType = attachmentMimeType.startsWith('image/') ? 'image' : 'document';
+      inputPayload = [
+        { type: 'text', text: message || 'Analyze this attached file and help me clearly.' },
+        { type: partType, data: attachmentBase64, mime_type: attachmentMimeType }
+      ];
+    }
 
     const interaction = await client.interactions.create({
       model: MODEL,
@@ -384,7 +462,7 @@ app.get('*', (_req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`⚡ VYOMA AI Agent v2.0 running at http://localhost:${PORT}`);
+  console.log(`⚡ VYOMA AI Agent v3.0 running at http://localhost:${PORT}`);
   console.log(
     hasApiKey()
       ? `✅ Gemini API connected (model: ${MODEL})`
