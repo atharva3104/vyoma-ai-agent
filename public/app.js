@@ -11,11 +11,41 @@
   };
 
   let fbAuth = null;
-  const initFirebaseAuth = () => {
-    if (fbAuth || !window.firebase) return fbAuth;
+  let fbDb = null;
+  const initFirebase = () => {
+    if (!window.firebase) return { auth: null, db: null };
     if (!window.firebase.apps.length) window.firebase.initializeApp(firebaseConfig);
-    fbAuth = window.firebase.auth();
-    return fbAuth;
+    if (!fbAuth) fbAuth = window.firebase.auth();
+    if (!fbDb && window.firebase.database) fbDb = window.firebase.database();
+    return { auth: fbAuth, db: fbDb };
+  };
+  const initFirebaseAuth = () => initFirebase().auth;
+  const safeUserKey = (id) => String(id || '').replace(/[.#$\[\]/]/g, '_');
+
+  const syncToCloud = (field, value) => {
+    const { db } = initFirebase();
+    if (!db || !state.user?.uid) return;
+    try {
+      db.ref(`settings/vyoma/userData/${safeUserKey(state.user.uid)}/${field}`).set(value);
+    } catch {}
+  };
+
+  const loadFromCloud = async (uid) => {
+    const { db } = initFirebase();
+    if (!db || !uid) return;
+    try {
+      const snap = await db.ref(`settings/vyoma/userData/${safeUserKey(uid)}`).get();
+      if (!snap.exists()) return;
+      const d = snap.val() || {};
+      if (Array.isArray(d.sessions) && d.sessions.length) { state.sessions = d.sessions; state.activeSessionId = d.sessions[0].id; localStorage.setItem('vyoma_sessions', JSON.stringify(d.sessions)); }
+      if (Array.isArray(d.tasks)) { state.tasks = d.tasks; localStorage.setItem('vyoma_tasks', JSON.stringify(d.tasks)); }
+      if (Array.isArray(d.notes)) { state.notes = d.notes; localStorage.setItem('vyoma_notes', JSON.stringify(d.notes)); }
+      if (Array.isArray(d.goals)) { state.goals = d.goals; localStorage.setItem('vyoma_goals', JSON.stringify(d.goals)); }
+      if (Array.isArray(d.memory)) { state.memory = d.memory; localStorage.setItem('vyoma_memory', JSON.stringify(d.memory)); }
+      if (d.stats) { state.stats = d.stats; localStorage.setItem('vyoma_stats', JSON.stringify(d.stats)); }
+      if (d.plan) { state.plan = d.plan; localStorage.setItem('vyoma_plan', JSON.stringify(d.plan)); }
+      renderSessions(); renderActiveChat(); renderTasks(); renderNotes(); renderGoals(); renderMemory(); renderXp(); updatePlanBanner(); renderPlans();
+    } catch {}
   };
 
   const THEMES = [
@@ -70,8 +100,9 @@
     appLayout: document.getElementById('appLayout'),
     googleLoginBtn: document.getElementById('googleLoginBtn'),
     facebookLoginBtn: document.getElementById('facebookLoginBtn'),
-    emailAuthForm: document.getElementById('emailAuthForm'),
-    authEmail: document.getElementById('authEmail'),
+    mobileAuthForm: document.getElementById('mobileAuthForm'),
+    authName: document.getElementById('authName'),
+    authPhone: document.getElementById('authPhone'),
     authPassword: document.getElementById('authPassword'),
     authError: document.getElementById('authError'),
     sidebar: document.getElementById('sidebar'),
@@ -143,11 +174,11 @@
   };
 
   const todayKey = () => new Date().toISOString().slice(0, 10);
-  const saveSessions = () => localStorage.setItem('vyoma_sessions', JSON.stringify(state.sessions.slice(0, 40)));
-  const saveTasks = () => localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks));
-  const saveNotes = () => localStorage.setItem('vyoma_notes', JSON.stringify(state.notes));
-  const saveGoals = () => localStorage.setItem('vyoma_goals', JSON.stringify(state.goals));
-  const saveMemory = () => localStorage.setItem('vyoma_memory', JSON.stringify(state.memory));
+  const saveSessions = () => { const v = state.sessions.slice(0, 40); localStorage.setItem('vyoma_sessions', JSON.stringify(v)); syncToCloud('sessions', v); };
+  const saveTasks = () => { localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks)); syncToCloud('tasks', state.tasks); };
+  const saveNotes = () => { localStorage.setItem('vyoma_notes', JSON.stringify(state.notes)); syncToCloud('notes', state.notes); };
+  const saveGoals = () => { localStorage.setItem('vyoma_goals', JSON.stringify(state.goals)); syncToCloud('goals', state.goals); };
+  const saveMemory = () => { localStorage.setItem('vyoma_memory', JSON.stringify(state.memory)); syncToCloud('memory', state.memory); };
 
   const showAuthError = (msg) => {
     els.authError.textContent = msg;
@@ -156,22 +187,25 @@
 
   const enterApp = (user) => {
     state.user = user;
+    localStorage.setItem('vyoma_user', JSON.stringify({ uid: user.uid, displayName: user.displayName || '', email: user.email || '', phone: user.phone || '', photoURL: user.photoURL || '' }));
     els.authGate.classList.add('hidden');
     els.appLayout.classList.remove('hidden');
-    const name = user.displayName || user.email?.split('@')[0] || 'User';
+    const name = user.displayName || user.phone || user.email?.split('@')[0] || 'User';
     els.userName.textContent = name;
-    els.userEmail.textContent = user.email || '';
-    els.settingsAccountInfo.textContent = `${name}${user.email ? ` (${user.email})` : ''}`;
+    els.userEmail.textContent = user.phone || user.email || '';
+    els.settingsAccountInfo.textContent = `${name}${user.phone ? ` (+91 ${user.phone})` : user.email ? ` (${user.email})` : ''}`;
     if (user.photoURL) {
       els.userAvatar.src = user.photoURL;
       els.userAvatar.classList.remove('hidden');
     } else {
       els.userAvatar.classList.add('hidden');
     }
+    loadFromCloud(user.uid);
   };
 
   const showAuthGate = () => {
     state.user = null;
+    localStorage.removeItem('vyoma_user');
     els.appLayout.classList.add('hidden');
     els.authGate.classList.remove('hidden');
   };
@@ -184,16 +218,56 @@
     showAuthGate();
   };
 
-  // Attach Auth Listeners once Firebase loads
+  // Restore saved Mobile+Password or Firebase Auth session immediately
+  const cachedUser = JSON.parse(localStorage.getItem('vyoma_user') || 'null');
+  if (cachedUser?.uid) enterApp(cachedUser);
+
   window.addEventListener('load', () => {
-    const auth = initFirebaseAuth();
+    const { auth } = initFirebase();
     if (auth) {
       auth.onAuthStateChanged((user) => {
-        if (user) enterApp(user);
-        else showAuthGate();
+        if (user) {
+          enterApp({ uid: user.uid, displayName: user.displayName, email: user.email, photoURL: user.photoURL });
+        } else if (!localStorage.getItem('vyoma_user')) {
+          showAuthGate();
+        }
       });
-    } else {
-      showAuthError('Firebase Auth could not load. Please check your internet connection.');
+    }
+  });
+
+  // SpeedyHome-style Mobile Number + Password Login/Signup backed by Firebase RTDB
+  els.mobileAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.authError.classList.add('hidden');
+    const name = (els.authName.value || '').trim();
+    const phone = els.authPhone.value.replace(/\D/g, '').slice(-10);
+    const password = els.authPassword.value;
+    if (phone.length !== 10) return showAuthError('Please enter a valid 10-digit mobile number.');
+
+    const { db } = initFirebase();
+    if (!db) return showAuthError('Firebase Database not loaded yet. Please retry.');
+
+    try {
+      const userRef = db.ref(`settings/vyoma/users/${phone}`);
+      const snap = await userRef.get();
+      if (snap.exists()) {
+        const record = snap.val();
+        if (String(record.password || '') !== password) {
+          return showAuthError('Incorrect password for this mobile number.');
+        }
+        enterApp({ uid: `phone_${phone}`, displayName: record.name || name || `User ${phone.slice(-4)}`, phone, email: '' });
+      } else {
+        const finalName = name || `User ${phone.slice(-4)}`;
+        await userRef.set({
+          phone,
+          name: finalName,
+          password,
+          createdAt: new Date().toISOString()
+        });
+        enterApp({ uid: `phone_${phone}`, displayName: finalName, phone, email: '' });
+      }
+    } catch (err) {
+      showAuthError(`Login failed: ${err.message}`);
     }
   });
 
@@ -216,27 +290,6 @@
       await auth.signInWithPopup(provider);
     } catch (e) {
       showAuthError(`Facebook Sign-In: ${e.message}`);
-    }
-  });
-
-  els.emailAuthForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    els.authError.classList.add('hidden');
-    const email = els.authEmail.value.trim();
-    const password = els.authPassword.value;
-    const auth = initFirebaseAuth();
-    try {
-      await auth.signInWithEmailAndPassword(email, password);
-    } catch (err) {
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
-        try {
-          await auth.createUserWithEmailAndPassword(email, password);
-        } catch (err2) {
-          showAuthError(err2.message);
-        }
-      } else {
-        showAuthError(err.message);
-      }
     }
   });
 

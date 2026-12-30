@@ -1,5 +1,5 @@
-const CACHE_NAME = 'vyoma-ai-v7';
-const ASSETS = ['/', '/index.html', '/styles.css?v=7', '/app.js?v=7', '/manifest.json', '/privacy.html', '/terms.html'];
+const CACHE_NAME = 'vyoma-ai-v8';
+const ASSETS = ['/', '/index.html', '/styles.css?v=8', '/app.js?v=8', '/manifest.json', '/privacy.html', '/terms.html'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
