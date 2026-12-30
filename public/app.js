@@ -459,7 +459,43 @@
     }
     state.stats.xp += amount;
     localStorage.setItem('vyoma_stats', JSON.stringify(state.stats));
-    // Sync plan updates to Firebase Cloud too
+    // Referral System
+  const myRefCodeEl = document.getElementById('myRefCode');
+  const shareRefBtn = document.getElementById('shareRefBtn');
+  const refInput = document.getElementById('refInput');
+  const redeemRefBtn = document.getElementById('redeemRefBtn');
+  const refStatus = document.getElementById('refStatus');
+  const myRefCode = `VYOMA-${(localStorage.getItem('vyoma_ref_id') || (() => { const c = Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('vyoma_ref_id', c); return c; })())}`;
+  if (myRefCodeEl) myRefCodeEl.textContent = myRefCode;
+  if (shareRefBtn) {
+    shareRefBtn.addEventListener('click', () => {
+      const msg = `Try VYOMA AI Agent (Marathi/Hindi/English Voice, Coding Studio, PDF Solver & Image Editor): ${location.origin} — Use my invite code: ${myRefCode}`;
+      if (navigator.share) navigator.share({ title: 'VYOMA AI Agent', text: msg, url: location.origin }).catch(() => {});
+      else { navigator.clipboard?.writeText(msg); refStatus.textContent = 'Referral link copied!'; }
+    });
+  }
+  if (redeemRefBtn) {
+    redeemRefBtn.addEventListener('click', () => {
+      const code = (refInput.value || '').trim().toUpperCase();
+      if (!code.startsWith('VYOMA-') || code === myRefCode) {
+        refStatus.textContent = 'Please enter a valid friend referral code.';
+        return;
+      }
+      if (localStorage.getItem('vyoma_ref_redeemed')) {
+        refStatus.textContent = 'Referral code already redeemed.';
+        return;
+      }
+      localStorage.setItem('vyoma_ref_redeemed', code);
+      state.plan.dailyLimit = (state.plan.dailyLimit || 20) + 20;
+      localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
+      syncToCloud('plan', state.plan);
+      awardXp(50);
+      updatePlanBanner();
+      refStatus.textContent = '🎉 Bonus unlocked: +50 XP & +20 extra daily commands!';
+    });
+  }
+
+  // Sync plan updates to Firebase Cloud too
   const openAdminBtn = document.getElementById('openAdminBtn');
   const adminPanelBox = document.getElementById('adminPanelBox');
   const adminStatsGrid = document.getElementById('adminStatsGrid');
@@ -682,7 +718,43 @@
     renderNotes();
     renderGoals();
     renderMemory();
-    // Sync plan updates to Firebase Cloud too
+    // Referral System
+  const myRefCodeEl = document.getElementById('myRefCode');
+  const shareRefBtn = document.getElementById('shareRefBtn');
+  const refInput = document.getElementById('refInput');
+  const redeemRefBtn = document.getElementById('redeemRefBtn');
+  const refStatus = document.getElementById('refStatus');
+  const myRefCode = `VYOMA-${(localStorage.getItem('vyoma_ref_id') || (() => { const c = Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('vyoma_ref_id', c); return c; })())}`;
+  if (myRefCodeEl) myRefCodeEl.textContent = myRefCode;
+  if (shareRefBtn) {
+    shareRefBtn.addEventListener('click', () => {
+      const msg = `Try VYOMA AI Agent (Marathi/Hindi/English Voice, Coding Studio, PDF Solver & Image Editor): ${location.origin} — Use my invite code: ${myRefCode}`;
+      if (navigator.share) navigator.share({ title: 'VYOMA AI Agent', text: msg, url: location.origin }).catch(() => {});
+      else { navigator.clipboard?.writeText(msg); refStatus.textContent = 'Referral link copied!'; }
+    });
+  }
+  if (redeemRefBtn) {
+    redeemRefBtn.addEventListener('click', () => {
+      const code = (refInput.value || '').trim().toUpperCase();
+      if (!code.startsWith('VYOMA-') || code === myRefCode) {
+        refStatus.textContent = 'Please enter a valid friend referral code.';
+        return;
+      }
+      if (localStorage.getItem('vyoma_ref_redeemed')) {
+        refStatus.textContent = 'Referral code already redeemed.';
+        return;
+      }
+      localStorage.setItem('vyoma_ref_redeemed', code);
+      state.plan.dailyLimit = (state.plan.dailyLimit || 20) + 20;
+      localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
+      syncToCloud('plan', state.plan);
+      awardXp(50);
+      updatePlanBanner();
+      refStatus.textContent = '🎉 Bonus unlocked: +50 XP & +20 extra daily commands!';
+    });
+  }
+
+  // Sync plan updates to Firebase Cloud too
   const openAdminBtn = document.getElementById('openAdminBtn');
   const adminPanelBox = document.getElementById('adminPanelBox');
   const adminStatsGrid = document.getElementById('adminStatsGrid');
@@ -932,10 +1004,78 @@
     else if (type === 'create_goal' || type === 'save_memory') switchTab('notes');
   };
 
-  const appendBubble = (role, text, actions = []) => {
+  const escapeHtml = (s) =>
+    String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const renderMarkdownSafe = (raw) => {
+    const blocks = [];
+    let text = String(raw || '').replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+      const id = blocks.length;
+      blocks.push({ lang: lang || 'code', code: code.trimEnd() });
+      return `@@CODEBLOCK_${id}@@`;
+    });
+    text = escapeHtml(text)
+      .replace(/^###\s+(.+)$/gm, '<h4>$1</h4>')
+      .replace(/^##\s+(.+)$/gm, '<h3>$1</h3>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+      .replace(/^(?:[-•])\s+(.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`)
+      .replace(/\n/g, '<br>');
+
+    blocks.forEach((b, i) => {
+      const encoded = encodeURIComponent(b.code);
+      const html = `<div class="code-block"><div class="code-head"><span>${escapeHtml(b.lang)}</span><button type="button" class="copy-code-btn" data-code="${encoded}">📋 Copy</button></div><pre><code>${escapeHtml(b.code)}</code></pre></div>`;
+      text = text.replace(`@@CODEBLOCK_${i}@@`, html);
+    });
+    return text;
+  };
+
+  const appendBubble = (role, text, actions = [], animate = false) => {
     const bubble = document.createElement('div');
     bubble.className = `msg ${role}`;
-    bubble.textContent = text;
+    const bodyEl = document.createElement('div');
+    if (role === 'assistant') {
+      bodyEl.className = 'msg-md';
+      bodyEl.innerHTML = renderMarkdownSafe(animate ? '' : text);
+    } else {
+      bodyEl.textContent = text;
+    }
+    bubble.appendChild(bodyEl);
+
+    const bindCopyBtns = () => {
+      bodyEl.querySelectorAll('.copy-code-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const decoded = decodeURIComponent(btn.dataset.code || '');
+          navigator.clipboard?.writeText(decoded);
+          btn.textContent = '✅ Copied';
+          setTimeout(() => (btn.textContent = '📋 Copy'), 1300);
+        });
+      });
+    };
+
+    if (animate && role === 'assistant' && text.length > 0 && text.length < 900) {
+      let i = 0;
+      const step = Math.max(4, Math.ceil(text.length / 26));
+      const iv = setInterval(() => {
+        i += step;
+        if (i >= text.length) {
+          bodyEl.innerHTML = renderMarkdownSafe(text);
+          bindCopyBtns();
+          clearInterval(iv);
+        } else {
+          bodyEl.textContent = text.slice(0, i);
+        }
+        document.getElementById('view-chat').scrollTop = document.getElementById('view-chat').scrollHeight;
+      }, 24);
+    } else if (role === 'assistant') {
+      bindCopyBtns();
+    }
+
     if (Array.isArray(actions) && actions.length > 0) {
       const actionsRow = document.createElement('div');
       actionsRow.className = 'msg-actions';
@@ -952,7 +1092,7 @@
     document.getElementById('view-chat').scrollTop = document.getElementById('view-chat').scrollHeight;
   };
 
-  const addMessage = (role, text, actions = []) => {
+  const addMessage = (role, text, actions = [], animate = false) => {
     const session = getActiveSession();
     session.messages.push({ role, text, actions });
     session.updatedAt = Date.now();
@@ -961,7 +1101,7 @@
       renderSessions();
     }
     saveSessions();
-    appendBubble(role, text, actions);
+    appendBubble(role, text, actions, animate);
   };
 
   const sendMessage = async (rawText) => {
@@ -992,6 +1132,8 @@
           message: finalText,
           mode: state.mode,
           memory: state.memory,
+          userId: state.user?.uid || 'anon',
+          planId: state.plan?.id || 'free',
           previousInteractionId: session.previousInteractionId,
           ...(att && (att.kind === 'image' || att.kind === 'pdf') ? { attachmentBase64: att.base64, attachmentMimeType: att.mimeType } : {})
         })
@@ -1002,6 +1144,9 @@
       const notes = [];
       if (data.savedFiles?.length) notes.push(`⚡ Studio: ${data.savedFiles.join(', ')}`);
       (data.actions || []).forEach((act) => {
+        if (act.type === 'write_file' && act.value && typeof act.extra === 'string') {
+          syncToCloud(`workspace/${safeUserKey(act.value)}`, { name: act.value, content: act.extra, updatedAt: new Date().toISOString() });
+        }
         if (act.type === 'set_timer') startTimer(Number(act.value) || 300);
         if (act.type === 'add_note') { state.notes.unshift({ id: Date.now(), text: act.value, createdAt: new Date().toLocaleString() }); saveNotes(); renderNotes(); }
         if (act.type === 'add_reminder') { state.tasks.unshift({ id: Date.now(), text: act.value, time: act.extra || 'Today', done: false }); saveTasks(); renderTasks(); }
@@ -1014,7 +1159,7 @@
           state.memory.unshift(act.value); saveMemory(); renderMemory(); notes.push(`🧠 Remembered: ${act.value}`);
         }
       });
-      addMessage('assistant', `${data.reply}${notes.length ? `\n\n${notes.join('\n')}` : ''}`, data.actions || []);
+      addMessage('assistant', `${data.reply}${notes.length ? `\n\n${notes.join('\n')}` : ''}`, data.actions || [], true);
       speak(data.reply);
     } catch (err) {
       addMessage('assistant', `⚠️ Error: ${err.message}`);
@@ -1122,6 +1267,42 @@
     state.notes.unshift({ id: Date.now(), text: els.noteInput.value.trim(), createdAt: new Date().toLocaleString() });
     els.noteInput.value = ''; saveNotes(); renderNotes();
   });
+
+  // Referral System
+  const myRefCodeEl = document.getElementById('myRefCode');
+  const shareRefBtn = document.getElementById('shareRefBtn');
+  const refInput = document.getElementById('refInput');
+  const redeemRefBtn = document.getElementById('redeemRefBtn');
+  const refStatus = document.getElementById('refStatus');
+  const myRefCode = `VYOMA-${(localStorage.getItem('vyoma_ref_id') || (() => { const c = Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('vyoma_ref_id', c); return c; })())}`;
+  if (myRefCodeEl) myRefCodeEl.textContent = myRefCode;
+  if (shareRefBtn) {
+    shareRefBtn.addEventListener('click', () => {
+      const msg = `Try VYOMA AI Agent (Marathi/Hindi/English Voice, Coding Studio, PDF Solver & Image Editor): ${location.origin} — Use my invite code: ${myRefCode}`;
+      if (navigator.share) navigator.share({ title: 'VYOMA AI Agent', text: msg, url: location.origin }).catch(() => {});
+      else { navigator.clipboard?.writeText(msg); refStatus.textContent = 'Referral link copied!'; }
+    });
+  }
+  if (redeemRefBtn) {
+    redeemRefBtn.addEventListener('click', () => {
+      const code = (refInput.value || '').trim().toUpperCase();
+      if (!code.startsWith('VYOMA-') || code === myRefCode) {
+        refStatus.textContent = 'Please enter a valid friend referral code.';
+        return;
+      }
+      if (localStorage.getItem('vyoma_ref_redeemed')) {
+        refStatus.textContent = 'Referral code already redeemed.';
+        return;
+      }
+      localStorage.setItem('vyoma_ref_redeemed', code);
+      state.plan.dailyLimit = (state.plan.dailyLimit || 20) + 20;
+      localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
+      syncToCloud('plan', state.plan);
+      awardXp(50);
+      updatePlanBanner();
+      refStatus.textContent = '🎉 Bonus unlocked: +50 XP & +20 extra daily commands!';
+    });
+  }
 
   // Sync plan updates to Firebase Cloud too
   const openAdminBtn = document.getElementById('openAdminBtn');

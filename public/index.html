@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#06b6d4" />
-  <title>VYOMA v4.5 — Autonomous AI Agent</title>
+  <title>VYOMA v5.0 — Autonomous AI Agent</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/styles.css?v=9" />
+  <link rel="stylesheet" href="/styles.css?v=10" />
   <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js" defer></script>
@@ -100,7 +100,7 @@
         <div class="brand">
           <button id="sidebarOpenBtn" class="icon-btn" title="Open menu">☰</button>
           <div>
-            <h1>VYOMA <span class="ver-tag">v4.5</span></h1>
+            <h1>VYOMA <span class="ver-tag">v5.0</span></h1>
             <p id="statusSubtitle">Initializing systems...</p>
           </div>
         </div>
@@ -245,6 +245,16 @@
           <p id="currentPlanInfo">Active Plan: Free Starter (20 commands / day)</p>
         </div>
         <div id="plansGrid" class="plans-grid"></div>
+        <div class="ref-box">
+          <strong>🎁 Invite Friends &amp; Earn Bonus Commands</strong>
+          <small style="color:var(--muted)">Your Code: <strong id="myRefCode">VYOMA-NEW</strong> • Share to get +50 XP &amp; +20 extra daily commands!</small>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="shareRefBtn" class="chip-btn">📤 Share Referral</button>
+            <input id="refInput" type="text" placeholder="Enter friend's code" style="flex:1;min-width:130px;background:var(--surface-light);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:6px 10px;font-size:12px" />
+            <button id="redeemRefBtn" class="primary-btn small-btn">Redeem</button>
+          </div>
+          <small id="refStatus" style="color:var(--accent)"></small>
+        </div>
         <p class="plan-note">
           🔒 Secure payments powered by Razorpay (UPI, GPay, PhonePe, Cards).<br />
           <a href="/privacy" target="_blank">Privacy Policy</a> • <a href="/terms" target="_blank">Terms of Service</a>
@@ -307,6 +317,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=9"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>

@@ -190,17 +190,29 @@ app.get('/api/plans', (_req, res) => {
   });
 });
 
+// Server-side daily usage quota guard (in-memory per day + per userId)
+const DAILY_LIMITS = { free: 20, student: 300, pro: 9999, yearly: 9999 };
+const serverUsageMap = new Map();
+const checkAndIncrementServerQuota = (userId, planId) => {
+  const key = `${new Date().toISOString().slice(0, 10)}:${userId || 'anon'}`;
+  const limit = DAILY_LIMITS[planId] ?? DAILY_LIMITS.free;
+  const used = serverUsageMap.get(key) || 0;
+  if (used >= limit) return { allowed: false, used, limit };
+  serverUsageMap.set(key, used + 1);
+  return { allowed: true, used: used + 1, limit };
+};
+
 app.get('/api/status', (_req, res) => {
   res.json({
     ok: true,
     name: 'VYOMA AI Agent',
-    version: '4.5.0',
+    version: '5.0.0',
     model: MODEL,
     geminiConfigured: hasApiKey(),
     razorpayConfigured: Boolean(PUBLIC_RAZORPAY_KEY_ID),
     paymentVerification: Boolean(RAZORPAY_KEY_SECRET),
     modes: Object.keys(MODE_INSTRUCTIONS),
-    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'pdf_analyzer', 'image_studio', 'goals', 'memory', 'multi_chat', 'themes', 'admin_panel']
+    tools: ['workspace', 'cloud_workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'pdf_analyzer', 'image_studio', 'goals', 'memory', 'multi_chat', 'markdown_code', 'referrals', 'themes', 'admin_panel']
   });
 });
 
@@ -456,9 +468,18 @@ app.post('/api/chat', async (req, res) => {
     const attachmentBase64 = req.body?.attachmentBase64 || req.body?.imageBase64 || null;
     const attachmentMimeType = req.body?.attachmentMimeType || req.body?.imageMimeType || 'image/jpeg';
     const memory = Array.isArray(req.body?.memory) ? req.body.memory.slice(0, 20) : [];
+    const userId = String(req.body?.userId || 'anon');
+    const planId = String(req.body?.planId || 'free');
 
     if (!message && !attachmentBase64) {
       return res.status(400).json({ error: 'Message or attachment is required.' });
+    }
+
+    const quota = checkAndIncrementServerQuota(userId, planId);
+    if (!quota.allowed) {
+      return res.status(429).json({
+        error: `Daily limit reached (${quota.used}/${quota.limit}). Upgrade in Plans tab for more commands!`
+      });
     }
 
     const client = getClient();
