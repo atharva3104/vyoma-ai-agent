@@ -1,4 +1,23 @@
 (() => {
+  // Firebase Auth (same gharkam-6c879 project)
+  const firebaseConfig = {
+    apiKey: 'AIzaSyD7Y-2un6pfAY8rafRsAzMre-OvNBAkosU',
+    authDomain: 'gharkam-6c879.firebaseapp.com',
+    databaseURL: 'https://gharkam-6c879-default-rtdb.firebaseio.com',
+    projectId: 'gharkam-6c879',
+    storageBucket: 'gharkam-6c879.firebasestorage.app',
+    messagingSenderId: '706729205935',
+    appId: '1:706729205935:web:598569d60ad414765e345a'
+  };
+
+  let fbAuth = null;
+  const initFirebaseAuth = () => {
+    if (fbAuth || !window.firebase) return fbAuth;
+    if (!window.firebase.apps.length) window.firebase.initializeApp(firebaseConfig);
+    fbAuth = window.firebase.auth();
+    return fbAuth;
+  };
+
   const THEMES = [
     { id: 'cosmic', icon: '🌌' },
     { id: 'violet', icon: '🟣' },
@@ -6,21 +25,25 @@
   ];
 
   const WELCOME =
-    'नमस्कार! मी VYOMA v3.0 आहे — नवीन ऑरोरा थीम, 📄 PDF/Resume Analyzer, 💬 Multi-Chat History, ⚡ Studio + JS Sandbox, 🔍 Live Web Search, 🎯 Goals, 🧠 Memory आणि सुरक्षित Razorpay Subscriptions सह तयार!';
+    'नमस्कार! मी VYOMA v3.5 आहे — नवीन Antigravity-स्टाईल Sidebar, Google/Facebook लॉगिन, PDF/Resume Analyzer, ⚡ Studio + JS Sandbox, 🔍 Live Web Search, 🎯 Goals, 🧠 Memory आणि सुरक्षित Razorpay Subscriptions सह तयार!';
 
-  const makeSession = (title = 'Main Chat') => ({
+  const makeSession = (title = 'New Conversation') => ({
     id: `s_${Date.now()}`,
     title,
+    pinned: false,
+    updatedAt: Date.now(),
     previousInteractionId: null,
     messages: [{ role: 'assistant', text: WELCOME, actions: [] }]
   });
 
   const savedSessions = JSON.parse(localStorage.getItem('vyoma_sessions') || '[]');
   const state = {
+    user: null,
     theme: localStorage.getItem('vyoma_theme') || 'cosmic',
     mode: 'general',
     lang: 'en-IN',
     ttsEnabled: true,
+    searchQuery: '',
     sessions: savedSessions.length ? savedSessions : [makeSession()],
     activeSessionId: null,
     tasks: JSON.parse(localStorage.getItem('vyoma_tasks') || '[]'),
@@ -43,13 +66,36 @@
     state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0];
 
   const els = {
+    authGate: document.getElementById('authGate'),
+    appLayout: document.getElementById('appLayout'),
+    googleLoginBtn: document.getElementById('googleLoginBtn'),
+    facebookLoginBtn: document.getElementById('facebookLoginBtn'),
+    emailAuthForm: document.getElementById('emailAuthForm'),
+    authEmail: document.getElementById('authEmail'),
+    authPassword: document.getElementById('authPassword'),
+    authError: document.getElementById('authError'),
+    sidebar: document.getElementById('sidebar'),
+    sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+    sidebarOpenBtn: document.getElementById('sidebarOpenBtn'),
+    sidebarCloseBtn: document.getElementById('sidebarCloseBtn'),
+    sidebarSearchToggle: document.getElementById('sidebarSearchToggle'),
+    sidebarSearchInput: document.getElementById('sidebarSearchInput'),
+    pinnedSection: document.getElementById('pinnedSection'),
+    pinnedList: document.getElementById('pinnedList'),
+    recentList: document.getElementById('recentList'),
+    newChatBtn: document.getElementById('newChatBtn'),
+    userAvatar: document.getElementById('userAvatar'),
+    userName: document.getElementById('userName'),
+    userEmail: document.getElementById('userEmail'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    settingsAccountInfo: document.getElementById('settingsAccountInfo'),
+    settingsLogoutBtn: document.getElementById('settingsLogoutBtn'),
+    settingsThemeBtn: document.getElementById('settingsThemeBtn'),
     statusSubtitle: document.getElementById('statusSubtitle'),
     xpBadge: document.getElementById('xpBadge'),
     themeBtn: document.getElementById('themeBtn'),
     langSelect: document.getElementById('langSelect'),
     ttsToggle: document.getElementById('ttsToggle'),
-    sessionSelect: document.getElementById('sessionSelect'),
-    newChatBtn: document.getElementById('newChatBtn'),
     orbHero: document.getElementById('orbHero'),
     orbButton: document.getElementById('orbButton'),
     orbCaption: document.getElementById('orbCaption'),
@@ -97,12 +143,107 @@
   };
 
   const todayKey = () => new Date().toISOString().slice(0, 10);
-  const saveSessions = () => localStorage.setItem('vyoma_sessions', JSON.stringify(state.sessions.slice(0, 20)));
+  const saveSessions = () => localStorage.setItem('vyoma_sessions', JSON.stringify(state.sessions.slice(0, 40)));
   const saveTasks = () => localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks));
   const saveNotes = () => localStorage.setItem('vyoma_notes', JSON.stringify(state.notes));
   const saveGoals = () => localStorage.setItem('vyoma_goals', JSON.stringify(state.goals));
   const saveMemory = () => localStorage.setItem('vyoma_memory', JSON.stringify(state.memory));
 
+  const showAuthError = (msg) => {
+    els.authError.textContent = msg;
+    els.authError.classList.remove('hidden');
+  };
+
+  const enterApp = (user) => {
+    state.user = user;
+    els.authGate.classList.add('hidden');
+    els.appLayout.classList.remove('hidden');
+    const name = user.displayName || user.email?.split('@')[0] || 'User';
+    els.userName.textContent = name;
+    els.userEmail.textContent = user.email || '';
+    els.settingsAccountInfo.textContent = `${name}${user.email ? ` (${user.email})` : ''}`;
+    if (user.photoURL) {
+      els.userAvatar.src = user.photoURL;
+      els.userAvatar.classList.remove('hidden');
+    } else {
+      els.userAvatar.classList.add('hidden');
+    }
+  };
+
+  const showAuthGate = () => {
+    state.user = null;
+    els.appLayout.classList.add('hidden');
+    els.authGate.classList.remove('hidden');
+  };
+
+  const doSignOut = async () => {
+    try {
+      const auth = initFirebaseAuth();
+      if (auth) await auth.signOut();
+    } catch {}
+    showAuthGate();
+  };
+
+  // Attach Auth Listeners once Firebase loads
+  window.addEventListener('load', () => {
+    const auth = initFirebaseAuth();
+    if (auth) {
+      auth.onAuthStateChanged((user) => {
+        if (user) enterApp(user);
+        else showAuthGate();
+      });
+    } else {
+      showAuthError('Firebase Auth could not load. Please check your internet connection.');
+    }
+  });
+
+  els.googleLoginBtn.addEventListener('click', async () => {
+    els.authError.classList.add('hidden');
+    try {
+      const auth = initFirebaseAuth();
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      await auth.signInWithPopup(provider);
+    } catch (e) {
+      showAuthError(`Google Sign-In: ${e.message}`);
+    }
+  });
+
+  els.facebookLoginBtn.addEventListener('click', async () => {
+    els.authError.classList.add('hidden');
+    try {
+      const auth = initFirebaseAuth();
+      const provider = new window.firebase.auth.FacebookAuthProvider();
+      await auth.signInWithPopup(provider);
+    } catch (e) {
+      showAuthError(`Facebook Sign-In: ${e.message}`);
+    }
+  });
+
+  els.emailAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.authError.classList.add('hidden');
+    const email = els.authEmail.value.trim();
+    const password = els.authPassword.value;
+    const auth = initFirebaseAuth();
+    try {
+      await auth.signInWithEmailAndPassword(email, password);
+    } catch (err) {
+      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+        try {
+          await auth.createUserWithEmailAndPassword(email, password);
+        } catch (err2) {
+          showAuthError(err2.message);
+        }
+      } else {
+        showAuthError(err.message);
+      }
+    }
+  });
+
+  els.logoutBtn.addEventListener('click', doSignOut);
+  els.settingsLogoutBtn.addEventListener('click', doSignOut);
+
+  // Theme Switcher
   const applyTheme = (themeId) => {
     const found = THEMES.find((t) => t.id === themeId) || THEMES[0];
     state.theme = found.id;
@@ -110,10 +251,135 @@
     els.themeBtn.textContent = found.icon;
     localStorage.setItem('vyoma_theme', found.id);
   };
-  applyTheme(state.theme);
-  els.themeBtn.addEventListener('click', () => {
+  const cycleTheme = () => {
     const idx = THEMES.findIndex((t) => t.id === state.theme);
     applyTheme(THEMES[(idx + 1) % THEMES.length].id);
+  };
+  applyTheme(state.theme);
+  els.themeBtn.addEventListener('click', cycleTheme);
+  els.settingsThemeBtn.addEventListener('click', cycleTheme);
+
+  // Sidebar Open / Close / Search
+  const isMobile = () => window.innerWidth <= 768;
+  const openSidebar = () => {
+    if (isMobile()) {
+      els.sidebar.classList.add('open');
+      els.sidebarBackdrop.classList.remove('hidden');
+    } else {
+      els.sidebar.classList.toggle('collapsed');
+    }
+  };
+  const closeSidebar = () => {
+    if (isMobile()) {
+      els.sidebar.classList.remove('open');
+      els.sidebarBackdrop.classList.add('hidden');
+    } else {
+      els.sidebar.classList.add('collapsed');
+    }
+  };
+  els.sidebarOpenBtn.addEventListener('click', openSidebar);
+  els.sidebarCloseBtn.addEventListener('click', closeSidebar);
+  els.sidebarBackdrop.addEventListener('click', closeSidebar);
+
+  els.sidebarSearchToggle.addEventListener('click', () => {
+    els.sidebarSearchInput.classList.toggle('hidden');
+    if (!els.sidebarSearchInput.classList.contains('hidden')) els.sidebarSearchInput.focus();
+  });
+  els.sidebarSearchInput.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value.trim().toLowerCase();
+    renderSessions();
+  });
+
+  // Render Pinned & Recent Conversations in Sidebar
+  const renderSessionItem = (s) => {
+    const row = document.createElement('div');
+    row.className = `sb-chat-item${s.id === state.activeSessionId ? ' active' : ''}`;
+    const title = document.createElement('span');
+    title.className = 'sb-chat-title';
+    title.textContent = s.title;
+    title.addEventListener('click', () => {
+      state.activeSessionId = s.id;
+      switchTab('chat');
+      renderSessions();
+      renderActiveChat();
+      if (isMobile()) closeSidebar();
+    });
+
+    const acts = document.createElement('div');
+    acts.className = 'sb-chat-actions';
+    const pinBtn = document.createElement('button');
+    pinBtn.className = 'sb-icon-btn';
+    pinBtn.title = s.pinned ? 'Unpin' : 'Pin';
+    pinBtn.textContent = s.pinned ? '📌' : '📍';
+    pinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      s.pinned = !s.pinned;
+      saveSessions();
+      renderSessions();
+    });
+    const delBtn = document.createElement('button');
+    delBtn.className = 'sb-icon-btn';
+    delBtn.title = 'Delete';
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.sessions = state.sessions.filter((x) => x.id !== s.id);
+      if (!state.sessions.length) state.sessions = [makeSession()];
+      if (state.activeSessionId === s.id) state.activeSessionId = state.sessions[0].id;
+      saveSessions();
+      renderSessions();
+      renderActiveChat();
+    });
+    acts.append(pinBtn, delBtn);
+    row.append(title, acts);
+    return row;
+  };
+
+  const renderSessions = () => {
+    const filtered = state.sessions.filter((s) =>
+      !state.searchQuery || s.title.toLowerCase().includes(state.searchQuery)
+    );
+    const pinned = filtered.filter((s) => s.pinned);
+    const recent = filtered.filter((s) => !s.pinned);
+
+    els.pinnedSection.classList.toggle('hidden', pinned.length === 0);
+    els.pinnedList.innerHTML = '';
+    pinned.forEach((s) => els.pinnedList.appendChild(renderSessionItem(s)));
+
+    els.recentList.innerHTML = '';
+    recent.forEach((s) => els.recentList.appendChild(renderSessionItem(s)));
+  };
+
+  els.newChatBtn.addEventListener('click', () => {
+    const s = makeSession(`Chat ${state.sessions.length + 1}`);
+    state.sessions.unshift(s);
+    state.activeSessionId = s.id;
+    saveSessions();
+    switchTab('chat');
+    renderSessions();
+    renderActiveChat();
+    if (isMobile()) closeSidebar();
+  });
+
+  const renderActiveChat = () => {
+    const session = getActiveSession();
+    els.chatMessages.innerHTML = '';
+    (session.messages || []).forEach((m) => appendBubble(m.role, m.text, m.actions || []));
+    els.suggestions.classList.toggle('hidden', (session.messages || []).length > 1);
+  };
+
+  const switchTab = (tab) => {
+    document.querySelectorAll('.sb-menu-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
+    els.chatForm.classList.toggle('hidden', tab !== 'chat');
+    if (tab !== 'chat') els.attachPreview.classList.add('hidden');
+    else if (state.attachment) els.attachPreview.classList.remove('hidden');
+    if (tab === 'studio') loadWorkspaceFiles();
+    if (isMobile()) closeSidebar();
+  };
+
+  document.querySelectorAll('.sb-menu-item').forEach((b) => {
+    b.addEventListener('click', () => switchTab(b.dataset.tab));
   });
 
   const awardXp = (amount = 10) => {
@@ -157,48 +423,6 @@
         : 'Demo Mode • Add GEMINI_API_KEY';
     })
     .catch(() => (els.statusSubtitle.textContent = 'Offline Mode'));
-
-  // Multi-Chat Session Rendering
-  const renderSessions = () => {
-    els.sessionSelect.innerHTML = '';
-    state.sessions.forEach((s) => {
-      const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = `💬 ${s.title}`;
-      opt.selected = s.id === state.activeSessionId;
-      els.sessionSelect.appendChild(opt);
-    });
-  };
-
-  const renderActiveChat = () => {
-    const session = getActiveSession();
-    els.chatMessages.innerHTML = '';
-    (session.messages || []).forEach((m) => appendBubble(m.role, m.text, m.actions || []));
-    els.suggestions.classList.toggle('hidden', (session.messages || []).length > 1);
-  };
-
-  els.sessionSelect.addEventListener('change', (e) => {
-    state.activeSessionId = e.target.value;
-    renderActiveChat();
-  });
-
-  els.newChatBtn.addEventListener('click', () => {
-    const s = makeSession(`Chat ${state.sessions.length + 1}`);
-    state.sessions.unshift(s);
-    state.activeSessionId = s.id;
-    saveSessions();
-    renderSessions();
-    renderActiveChat();
-  });
-
-  const switchTab = (tab) => {
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
-    els.chatForm.classList.toggle('hidden', tab !== 'chat');
-    if (tab !== 'chat') els.attachPreview.classList.add('hidden');
-    else if (state.attachment) els.attachPreview.classList.remove('hidden');
-    if (tab === 'studio') loadWorkspaceFiles();
-  };
 
   // Studio / Workspace
   const loadWorkspaceFiles = async () => {
@@ -263,9 +487,7 @@
     await loadWorkspaceFiles();
     openWorkspaceFile(name);
   });
-
   els.refreshFilesBtn.addEventListener('click', loadWorkspaceFiles);
-
   els.exportChatBtn.addEventListener('click', () => {
     const session = getActiveSession();
     const md = session.messages.map((m) => `### ${m.role === 'user' ? 'You' : 'VYOMA'}\n${m.text}\n`).join('\n');
@@ -275,7 +497,6 @@
     a.download = `vyoma-${session.title.replace(/\s+/g, '-').toLowerCase()}.md`;
     a.click();
   });
-
   els.saveFileBtn.addEventListener('click', async () => {
     if (!state.activeFile) return;
     await fetch('/api/workspace/write', {
@@ -287,7 +508,6 @@
     els.saveFileBtn.textContent = 'Saved ✅';
     setTimeout(() => (els.saveFileBtn.textContent = 'Save'), 1200);
   });
-
   els.runJsBtn.addEventListener('click', async () => {
     els.runOutput.classList.remove('hidden');
     els.runOutput.textContent = 'Running in sandbox...';
@@ -308,7 +528,6 @@
       els.runOutput.textContent = `ERROR: ${e.message}`;
     }
   });
-
   els.downloadFileBtn.addEventListener('click', () => {
     if (!state.activeFile) return;
     const blob = new Blob([els.editorTextarea.value], { type: 'text/plain;charset=utf-8' });
@@ -317,7 +536,6 @@
     a.download = state.activeFile.split('/').pop();
     a.click();
   });
-
   els.previewFileBtn.addEventListener('click', async () => {
     if (!state.activeFile) return;
     await fetch('/api/workspace/write', {
@@ -329,7 +547,7 @@
     els.previewFrame.classList.remove('hidden');
   });
 
-  // Delete All Data (Play Store requirement)
+  // Delete All Data
   els.deleteAllDataBtn.addEventListener('click', () => {
     if (!confirm('Delete all locally saved chats, notes, goals, reminders & memories?')) return;
     ['vyoma_sessions', 'vyoma_tasks', 'vyoma_notes', 'vyoma_goals', 'vyoma_memory', 'vyoma_stats'].forEach((k) =>
@@ -354,9 +572,7 @@
 
   // Goals & Memory
   const renderGoals = () => {
-    els.goalList.innerHTML = state.goals.length
-      ? ''
-      : '<div class="item-card"><span style="color:var(--muted)">No goals yet. Ask VYOMA for a 30-day roadmap!</span></div>';
+    els.goalList.innerHTML = state.goals.length ? '' : '<div class="item-card"><span style="color:var(--muted)">No goals yet.</span></div>';
     state.goals.forEach((goal) => {
       const doneCount = goal.steps.filter((s) => s.done).length;
       const pct = goal.steps.length ? Math.round((doneCount / goal.steps.length) * 100) : 0;
@@ -368,11 +584,7 @@
       const delBtn = document.createElement('button');
       delBtn.className = 'chip-btn';
       delBtn.textContent = 'Delete';
-      delBtn.addEventListener('click', () => {
-        state.goals = state.goals.filter((g) => g.id !== goal.id);
-        saveGoals();
-        renderGoals();
-      });
+      delBtn.addEventListener('click', () => { state.goals = state.goals.filter((g) => g.id !== goal.id); saveGoals(); renderGoals(); });
       head.appendChild(delBtn);
       card.appendChild(head);
       const bar = document.createElement('div');
@@ -385,12 +597,7 @@
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = step.done;
-        cb.addEventListener('change', () => {
-          goal.steps[idx].done = cb.checked;
-          if (cb.checked) awardXp(15);
-          saveGoals();
-          renderGoals();
-        });
+        cb.addEventListener('change', () => { goal.steps[idx].done = cb.checked; if (cb.checked) awardXp(15); saveGoals(); renderGoals(); });
         const span = document.createElement('span');
         span.textContent = step.text;
         if (step.done) span.style.textDecoration = 'line-through';
@@ -402,9 +609,7 @@
   };
 
   const renderMemory = () => {
-    els.memoryList.innerHTML = state.memory.length
-      ? ''
-      : '<div class="item-card"><span style="color:var(--muted)">No saved memories yet.</span></div>';
+    els.memoryList.innerHTML = state.memory.length ? '' : '<div class="item-card"><span style="color:var(--muted)">No saved memories yet.</span></div>';
     state.memory.forEach((mem, idx) => {
       const row = document.createElement('div');
       row.className = 'item-card';
@@ -412,16 +617,11 @@
       const btn = document.createElement('button');
       btn.className = 'chip-btn';
       btn.textContent = 'Forget';
-      btn.addEventListener('click', () => {
-        state.memory.splice(idx, 1);
-        saveMemory();
-        renderMemory();
-      });
+      btn.addEventListener('click', () => { state.memory.splice(idx, 1); saveMemory(); renderMemory(); });
       row.appendChild(btn);
       els.memoryList.appendChild(row);
     });
   };
-
   els.memoryForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const val = els.memoryInput.value.trim();
@@ -433,7 +633,7 @@
     awardXp(5);
   });
 
-  // Razorpay Subscription Plans with Server-Side Order & Signature Verification
+  // Razorpay Subscription Plans
   const loadRazorpaySdk = () =>
     new Promise((resolve) => {
       if (window.Razorpay) return resolve(true);
@@ -447,21 +647,12 @@
   const buyPlan = async (plan) => {
     if (plan.price <= 0) return;
     const ok = await loadRazorpaySdk();
-    if (!ok || !window.Razorpay) {
-      alert('Razorpay SDK could not load. Please check your internet connection.');
-      return;
-    }
-
+    if (!ok || !window.Razorpay) return alert('Razorpay SDK could not load.');
     let orderData = null;
     try {
-      const oRes = await fetch('/api/payment/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planId: plan.id })
-      });
+      const oRes = await fetch('/api/payment/create-order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planId: plan.id }) });
       orderData = await oRes.json();
     } catch {}
-
     const rzp = new window.Razorpay({
       key: orderData?.keyId || state.razorpayKeyId,
       amount: orderData?.amount || Math.round(Number(plan.price) * 100),
@@ -470,32 +661,14 @@
       name: 'VYOMA AI Agent',
       description: `${plan.name} Subscription (${plan.period})`,
       handler: async (response) => {
-        try {
-          const vRes = await fetch('/api/payment/verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...response, planId: plan.id })
-          });
-          const verified = await vRes.json();
-          if (!verified.verified) {
-            alert('Payment verification failed. Please contact support.');
-            return;
-          }
-          state.plan = {
-            id: plan.id,
-            name: plan.name,
-            dailyLimit: plan.dailyLimit,
-            paymentId: response.razorpay_payment_id,
-            mode: verified.mode,
-            activatedAt: new Date().toISOString()
-          };
-          localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
-          updatePlanBanner();
-          renderPlans();
-          addMessage('assistant', `🎉 ${plan.name} activated! Payment ID: ${response.razorpay_payment_id}`);
-        } catch (e) {
-          alert(`Verification error: ${e.message}`);
-        }
+        const vRes = await fetch('/api/payment/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...response, planId: plan.id }) });
+        const verified = await vRes.json();
+        if (!verified.verified) return alert('Payment verification failed.');
+        state.plan = { id: plan.id, name: plan.name, dailyLimit: plan.dailyLimit, paymentId: response.razorpay_payment_id, activatedAt: new Date().toISOString() };
+        localStorage.setItem('vyoma_plan', JSON.stringify(state.plan));
+        updatePlanBanner();
+        renderPlans();
+        addMessage('assistant', `🎉 ${plan.name} activated! Payment ID: ${response.razorpay_payment_id}`);
       },
       theme: { color: '#06b6d4' }
     });
@@ -509,10 +682,7 @@
       const card = document.createElement('div');
       card.className = `plan-card${isActive ? ' active-plan' : ''}`;
       card.innerHTML = `
-        <div class="plan-top">
-          <strong>${plan.name}</strong>
-          <span class="plan-badge">${isActive ? 'Active ✅' : plan.badge}</span>
-        </div>
+        <div class="plan-top"><strong>${plan.name}</strong><span class="plan-badge">${isActive ? 'Active ✅' : plan.badge}</span></div>
         <div class="plan-price">${plan.price === 0 ? 'Free' : `₹${plan.price}`} <small>${plan.price === 0 ? '' : `/ ${plan.period}`}</small></div>
         <ul class="plan-features">${plan.features.map((f) => `<li>✓ ${f}</li>`).join('')}</ul>
       `;
@@ -538,66 +708,36 @@
     })
     .catch(() => {});
 
-  // Image + PDF + Text/Code Attachment
+  // File Attachments
   els.attachBtn.addEventListener('click', () => els.attachFileInput.click());
   els.attachFileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const isImage = file.type.startsWith('image/');
     const isPdf = file.type === 'application/pdf';
-    if (isImage || isPdf) {
-      const reader = new FileReader();
-      reader.onload = () => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (isImage || isPdf) {
         const dataUrl = String(reader.result);
-        state.attachment = {
-          kind: isImage ? 'image' : 'pdf',
-          base64: dataUrl.split(',')[1],
-          mimeType: file.type,
-          name: file.name
-        };
-        if (isImage) {
-          els.attachThumb.src = dataUrl;
-          els.attachThumb.classList.remove('hidden');
-        } else {
-          els.attachThumb.classList.add('hidden');
-        }
-        els.attachName.textContent = `${isPdf ? '📄 ' : ''}${file.name}`;
-        els.attachPreview.classList.remove('hidden');
-      };
-      reader.readAsDataURL(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        state.attachment = {
-          kind: 'text',
-          textContent: String(reader.result).slice(0, 10000),
-          name: file.name
-        };
+        state.attachment = { kind: isImage ? 'image' : 'pdf', base64: dataUrl.split(',')[1], mimeType: file.type, name: file.name };
+        if (isImage) { els.attachThumb.src = dataUrl; els.attachThumb.classList.remove('hidden'); }
+        else els.attachThumb.classList.add('hidden');
+      } else {
+        state.attachment = { kind: 'text', textContent: String(reader.result).slice(0, 10000), name: file.name };
         els.attachThumb.classList.add('hidden');
-        els.attachName.textContent = `📝 ${file.name}`;
-        els.attachPreview.classList.remove('hidden');
-      };
-      reader.readAsText(file);
-    }
+      }
+      els.attachName.textContent = file.name;
+      els.attachPreview.classList.remove('hidden');
+    };
+    if (isImage || isPdf) reader.readAsDataURL(file);
+    else reader.readAsText(file);
   });
-
-  els.attachClearBtn.addEventListener('click', () => {
-    state.attachment = null;
-    els.attachFileInput.value = '';
-    els.attachPreview.classList.add('hidden');
-  });
+  els.attachClearBtn.addEventListener('click', () => { state.attachment = null; els.attachFileInput.value = ''; els.attachPreview.classList.add('hidden'); });
 
   const speak = (text) => {
     if (!state.ttsEnabled || !('speechSynthesis' in window) || !text) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text.slice(0, 260));
-      utter.lang = state.lang;
-      utter.rate = 1.02;
-      window.speechSynthesis.speak(utter);
-    } catch {}
+    try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text.slice(0, 260)); u.lang = state.lang; u.rate = 1.02; window.speechSynthesis.speak(u); } catch {}
   };
-
   const startTimer = (seconds) => {
     const secs = Math.max(5, Number(seconds) || 300);
     clearInterval(state.timerInterval);
@@ -607,54 +747,25 @@
     state.timerInterval = setInterval(() => {
       state.timerRemaining -= 1;
       els.timerDisplay.textContent = formatTime(Math.max(0, state.timerRemaining));
-      if (state.timerRemaining <= 0) {
-        clearInterval(state.timerInterval);
-        els.timerBanner.classList.add('hidden');
-        speak('Timer finished!');
-        addMessage('assistant', '⏰ Timer finished!');
-      }
+      if (state.timerRemaining <= 0) { clearInterval(state.timerInterval); els.timerBanner.classList.add('hidden'); speak('Timer finished!'); addMessage('assistant', '⏰ Timer finished!'); }
     }, 1000);
   };
-  els.timerStopBtn.addEventListener('click', () => {
-    clearInterval(state.timerInterval);
-    els.timerBanner.classList.add('hidden');
-  });
+  els.timerStopBtn.addEventListener('click', () => { clearInterval(state.timerInterval); els.timerBanner.classList.add('hidden'); });
 
   const executeAction = (action) => {
-    const native = window.JarvisAndroid;
     const type = action.type;
     const value = String(action.value || '').trim();
     const extra = String(action.extra || '').trim();
-    if (type === 'call_number') {
-      const url = `tel:${value.replace(/\s+/g, '')}`;
-      if (native?.openUrl) native.openUrl(url);
-      else window.location.href = url;
-    } else if (type === 'whatsapp') {
-      const phone = value.replace(/[^\d]/g, '');
-      window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(extra || 'Hi!')}` : `https://wa.me/?text=${encodeURIComponent(extra || 'Hi!')}`, '_blank', 'noopener');
-    } else if (type === 'open_maps') {
-      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value || 'Pune')}`, '_blank', 'noopener');
-    } else if (type === 'web_search') {
-      window.open(`https://www.google.com/search?q=${encodeURIComponent(value)}`, '_blank', 'noopener');
-    } else if (type === 'compose_email') {
-      window.location.href = `mailto:${encodeURIComponent(value)}?subject=${encodeURIComponent(extra || 'Message from VYOMA')}`;
-    } else if (type === 'open_url' && (value.startsWith('http://') || value.startsWith('https://'))) {
-      window.open(value, '_blank', 'noopener');
-    } else if (type === 'set_timer') startTimer(Number(value) || 300);
-    else if (type === 'write_file') {
-      switchTab('studio');
-      openWorkspaceFile(value);
-    } else if (type === 'list_files') switchTab('studio');
+    if (type === 'call_number') window.location.href = `tel:${value.replace(/\s+/g, '')}`;
+    else if (type === 'whatsapp') window.open(value ? `https://wa.me/${value.replace(/[^\d]/g, '')}?text=${encodeURIComponent(extra || 'Hi!')}` : `https://wa.me/?text=${encodeURIComponent(extra || 'Hi!')}`, '_blank', 'noopener');
+    else if (type === 'open_maps') window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value || 'Pune')}`, '_blank', 'noopener');
+    else if (type === 'web_search') window.open(`https://www.google.com/search?q=${encodeURIComponent(value)}`, '_blank', 'noopener');
+    else if (type === 'compose_email') window.location.href = `mailto:${encodeURIComponent(value)}?subject=${encodeURIComponent(extra || 'Message from VYOMA')}`;
+    else if (type === 'open_url' && (value.startsWith('http://') || value.startsWith('https://'))) window.open(value, '_blank', 'noopener');
+    else if (type === 'set_timer') startTimer(Number(value) || 300);
+    else if (type === 'write_file') { switchTab('studio'); openWorkspaceFile(value); }
+    else if (type === 'list_files') switchTab('studio');
     else if (type === 'create_goal' || type === 'save_memory') switchTab('notes');
-    else if (type === 'add_note') {
-      state.notes.unshift({ id: Date.now(), text: value, createdAt: new Date().toLocaleString() });
-      saveNotes();
-      renderNotes();
-    } else if (type === 'add_reminder') {
-      state.tasks.unshift({ id: Date.now(), text: value, time: extra || 'Today', done: false });
-      saveTasks();
-      renderTasks();
-    }
   };
 
   const appendBubble = (role, text, actions = []) => {
@@ -667,10 +778,7 @@
       actions.forEach((act) => {
         const btn = document.createElement('button');
         btn.className = 'exec-btn';
-        btn.textContent =
-          act.type === 'write_file' ? `⚡ Open ${act.value}`
-            : act.type === 'create_goal' ? '🎯 View Goal'
-              : `▶ ${act.label || act.type}`;
+        btn.textContent = act.type === 'write_file' ? `⚡ Open ${act.value}` : act.type === 'create_goal' ? '🎯 View Goal' : `▶ ${act.label || act.type}`;
         btn.addEventListener('click', () => executeAction(act));
         actionsRow.appendChild(btn);
       });
@@ -683,8 +791,9 @@
   const addMessage = (role, text, actions = []) => {
     const session = getActiveSession();
     session.messages.push({ role, text, actions });
+    session.updatedAt = Date.now();
     if (role === 'user' && session.messages.length === 2) {
-      session.title = text.slice(0, 22) + (text.length > 22 ? '…' : '');
+      session.title = text.slice(0, 26) + (text.length > 26 ? '…' : '');
       renderSessions();
     }
     saveSessions();
@@ -695,14 +804,11 @@
     const text = String(rawText || '').trim();
     const att = state.attachment;
     if (!text && !att) return;
-
     if (state.plan.dailyLimit < 9999 && getTodayCount() >= state.plan.dailyLimit) {
-      addMessage('assistant', `💎 तुमची आजची ${state.plan.name} मर्यादा (${state.plan.dailyLimit} कमांड्स) पूर्ण झाली आहे. Unlimited वापरण्यासाठी Plans टॅबमधून Upgrade करा!`);
-      return;
+      return addMessage('assistant', `💎 तुमची आजची ${state.plan.name} मर्यादा पूर्ण झाली आहे. Plans मधून Upgrade करा!`);
     }
     incrementUsage();
     awardXp(10);
-
     const session = getActiveSession();
     els.suggestions.classList.add('hidden');
     addMessage('user', att ? `📎 [${att.name}] ${text || 'Analyze this file'}` : text);
@@ -711,11 +817,9 @@
     els.attachFileInput.value = '';
     els.attachPreview.classList.add('hidden');
     els.orbHero.classList.add('thinking');
-    els.orbCaption.textContent = 'VYOMA v3.0 is thinking & acting...';
+    els.orbCaption.textContent = 'VYOMA is thinking & acting...';
 
-    const finalText =
-      att?.kind === 'text' ? `${text || 'Analyze this file:'}\n\n--- ${att.name} ---\n${att.textContent}` : text;
-
+    const finalText = att?.kind === 'text' ? `${text || 'Analyze this file:'}\n\n--- ${att.name} ---\n${att.textContent}` : text;
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -725,48 +829,27 @@
           mode: state.mode,
           memory: state.memory,
           previousInteractionId: session.previousInteractionId,
-          ...(att && (att.kind === 'image' || att.kind === 'pdf')
-            ? { attachmentBase64: att.base64, attachmentMimeType: att.mimeType }
-            : {})
+          ...(att && (att.kind === 'image' || att.kind === 'pdf') ? { attachmentBase64: att.base64, attachmentMimeType: att.mimeType } : {})
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
-
-      if (data.interactionId) {
-        session.previousInteractionId = data.interactionId;
-        saveSessions();
-      }
+      if (data.interactionId) { session.previousInteractionId = data.interactionId; saveSessions(); }
       const notes = [];
       if (data.savedFiles?.length) notes.push(`⚡ Studio: ${data.savedFiles.join(', ')}`);
-
       (data.actions || []).forEach((act) => {
         if (act.type === 'set_timer') startTimer(Number(act.value) || 300);
-        if (act.type === 'add_note') {
-          state.notes.unshift({ id: Date.now(), text: act.value, createdAt: new Date().toLocaleString() });
-          saveNotes();
-          renderNotes();
-        }
-        if (act.type === 'add_reminder') {
-          state.tasks.unshift({ id: Date.now(), text: act.value, time: act.extra || 'Today', done: false });
-          saveTasks();
-          renderTasks();
-        }
+        if (act.type === 'add_note') { state.notes.unshift({ id: Date.now(), text: act.value, createdAt: new Date().toLocaleString() }); saveNotes(); renderNotes(); }
+        if (act.type === 'add_reminder') { state.tasks.unshift({ id: Date.now(), text: act.value, time: act.extra || 'Today', done: false }); saveTasks(); renderTasks(); }
         if (act.type === 'create_goal' && act.value) {
           const steps = String(act.extra || '').split('|').map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, done: false }));
           state.goals.unshift({ id: Date.now(), title: act.value, steps: steps.length ? steps : [{ text: 'Start Step 1', done: false }] });
-          saveGoals();
-          renderGoals();
-          notes.push(`🎯 Goal saved: ${act.value}`);
+          saveGoals(); renderGoals(); notes.push(`🎯 Goal saved: ${act.value}`);
         }
         if (act.type === 'save_memory' && act.value && !state.memory.includes(act.value)) {
-          state.memory.unshift(act.value);
-          saveMemory();
-          renderMemory();
-          notes.push(`🧠 Remembered: ${act.value}`);
+          state.memory.unshift(act.value); saveMemory(); renderMemory(); notes.push(`🧠 Remembered: ${act.value}`);
         }
       });
-
       addMessage('assistant', `${data.reply}${notes.length ? `\n\n${notes.join('\n')}` : ''}`, data.actions || []);
       speak(data.reply);
     } catch (err) {
@@ -777,7 +860,6 @@
     }
   };
 
-  // Voice Input
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
   const startVoice = () => {
@@ -788,10 +870,7 @@
     recognition.interimResults = false;
     els.orbHero.classList.add('listening');
     els.orbCaption.textContent = `Listening (${state.lang})...`;
-    recognition.onresult = (e) => {
-      const spoken = e.results?.[0]?.[0]?.transcript || '';
-      if (spoken) sendMessage(spoken);
-    };
+    recognition.onresult = (e) => { const sp = e.results?.[0]?.[0]?.transcript || ''; if (sp) sendMessage(sp); };
     recognition.onerror = () => (els.orbCaption.textContent = 'Could not hear clearly. Tap again.');
     recognition.onend = () => { els.orbHero.classList.remove('listening'); recognition = null; };
     recognition.start();
@@ -806,17 +885,11 @@
       const btn = document.createElement('button');
       btn.className = 'chip-btn';
       btn.textContent = t.done ? 'Delete' : 'Done';
-      btn.addEventListener('click', () => {
-        if (t.done) state.tasks = state.tasks.filter((x) => x.id !== t.id);
-        else { t.done = true; awardXp(15); }
-        saveTasks();
-        renderTasks();
-      });
+      btn.addEventListener('click', () => { if (t.done) state.tasks = state.tasks.filter((x) => x.id !== t.id); else { t.done = true; awardXp(15); } saveTasks(); renderTasks(); });
       row.appendChild(btn);
       els.taskList.appendChild(row);
     });
   };
-
   const renderNotes = () => {
     els.noteList.innerHTML = state.notes.length ? '' : '<div class="item-card"><span style="color:var(--muted)">No notes saved yet.</span></div>';
     state.notes.forEach((n) => {
@@ -826,11 +899,7 @@
       const btn = document.createElement('button');
       btn.className = 'chip-btn';
       btn.textContent = 'Delete';
-      btn.addEventListener('click', () => {
-        state.notes = state.notes.filter((x) => x.id !== n.id);
-        saveNotes();
-        renderNotes();
-      });
+      btn.addEventListener('click', () => { state.notes = state.notes.filter((x) => x.id !== n.id); saveNotes(); renderNotes(); });
       row.appendChild(btn);
       els.noteList.appendChild(row);
     });
@@ -847,22 +916,15 @@
     if (!state.ttsEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   });
   document.querySelectorAll('.mode-pill').forEach((p) =>
-    p.addEventListener('click', () => {
-      document.querySelectorAll('.mode-pill').forEach((x) => x.classList.remove('active'));
-      p.classList.add('active');
-      state.mode = p.dataset.mode;
-    })
+    p.addEventListener('click', () => { document.querySelectorAll('.mode-pill').forEach((x) => x.classList.remove('active')); p.classList.add('active'); state.mode = p.dataset.mode; })
   );
   document.querySelectorAll('.suggest-chip').forEach((c) => c.addEventListener('click', () => sendMessage(c.dataset.prompt)));
-  document.querySelectorAll('.nav-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.querySelectorAll('.action-card').forEach((card) =>
     card.addEventListener('click', async () => {
       const kind = card.dataset.action;
       if (kind === 'search') {
-        const q = prompt('Search the web with VYOMA:');
-        if (!q) return;
-        switchTab('chat');
-        addMessage('user', `🔍 Search: ${q}`);
+        const q = prompt('Search the web with VYOMA:'); if (!q) return;
+        switchTab('chat'); addMessage('user', `🔍 Search: ${q}`);
         try {
           const r = await fetch('/api/tools/web-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) });
           const data = await r.json();
@@ -870,8 +932,7 @@
           awardXp(5);
         } catch (e) { addMessage('assistant', `⚠️ ${e.message}`); }
       } else if (kind === 'summarize') {
-        const url = prompt('Paste webpage URL (https://...):');
-        if (!url) return;
+        const url = prompt('Paste webpage URL (https://...):'); if (!url) return;
         switchTab('chat');
         try {
           const r = await fetch('/api/tools/fetch-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
@@ -879,44 +940,23 @@
           if (!r.ok) throw new Error(data.error);
           sendMessage(`Summarize this webpage (${url}) concisely in bullet points:\n\n${data.text}`);
         } catch (e) { addMessage('assistant', `⚠️ ${e.message}`); }
-      } else if (kind === 'call') {
-        const phone = prompt('Enter phone number:');
-        if (phone) executeAction({ type: 'call_number', value: phone });
-      } else if (kind === 'whatsapp') {
-        const phone = prompt('Phone with country code (or leave blank):');
-        const msg = prompt('Message:');
-        if (msg !== null) executeAction({ type: 'whatsapp', value: phone || '', extra: msg });
-      } else if (kind === 'maps') {
-        const place = prompt('Where to navigate?');
-        if (place) executeAction({ type: 'open_maps', value: place });
-      } else if (kind === 'youtube') {
-        const q = prompt('Search YouTube:');
-        if (q) executeAction({ type: 'open_url', value: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` });
-      } else if (kind === 'email') {
-        const to = prompt('Recipient email:');
-        const subject = prompt('Subject:');
-        if (to) executeAction({ type: 'compose_email', value: to, extra: subject || '' });
-      } else if (kind === 'timer') {
-        const mins = prompt('Timer (minutes):', '25');
-        if (mins && Number(mins) > 0) startTimer(Number(mins) * 60);
-      }
+      } else if (kind === 'call') { const p = prompt('Enter phone number:'); if (p) executeAction({ type: 'call_number', value: p }); }
+      else if (kind === 'whatsapp') { const p = prompt('Phone with country code:'); const m = prompt('Message:'); if (m !== null) executeAction({ type: 'whatsapp', value: p || '', extra: m }); }
+      else if (kind === 'maps') { const pl = prompt('Where to navigate?'); if (pl) executeAction({ type: 'open_maps', value: pl }); }
+      else if (kind === 'youtube') { const q = prompt('Search YouTube:'); if (q) executeAction({ type: 'open_url', value: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` }); }
+      else if (kind === 'email') { const to = prompt('Recipient email:'); const sub = prompt('Subject:'); if (to) executeAction({ type: 'compose_email', value: to, extra: sub || '' }); }
+      else if (kind === 'timer') { const m = prompt('Timer (minutes):', '25'); if (m && Number(m) > 0) startTimer(Number(m) * 60); }
     })
   );
-
   els.taskForm.addEventListener('submit', (e) => {
     e.preventDefault();
     state.tasks.unshift({ id: Date.now(), text: els.taskInput.value.trim(), time: els.taskTimeInput.value.trim() || 'Today', done: false });
-    els.taskInput.value = '';
-    els.taskTimeInput.value = '';
-    saveTasks();
-    renderTasks();
+    els.taskInput.value = ''; els.taskTimeInput.value = ''; saveTasks(); renderTasks();
   });
   els.noteForm.addEventListener('submit', (e) => {
     e.preventDefault();
     state.notes.unshift({ id: Date.now(), text: els.noteInput.value.trim(), createdAt: new Date().toLocaleString() });
-    els.noteInput.value = '';
-    saveNotes();
-    renderNotes();
+    els.noteInput.value = ''; saveNotes(); renderNotes();
   });
 
   renderXp();
