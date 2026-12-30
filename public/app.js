@@ -235,7 +235,13 @@
     }
   });
 
-  // SpeedyHome-style Mobile Number + Password Login/Signup backed by Firebase RTDB
+  const hashPassword = async (plain) => {
+    const data = new TextEncoder().encode(`vyoma_v1:${plain}`);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  };
+
+  // SpeedyHome-style Mobile Number + Password Login/Signup backed by Firebase RTDB (SHA-256 hashed)
   els.mobileAuthForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     els.authError.classList.add('hidden');
@@ -248,12 +254,19 @@
     if (!db) return showAuthError('Firebase Database not loaded yet. Please retry.');
 
     try {
+      const hashed = await hashPassword(password);
       const userRef = db.ref(`settings/vyoma/users/${phone}`);
       const snap = await userRef.get();
       if (snap.exists()) {
         const record = snap.val();
-        if (String(record.password || '') !== password) {
+        const storedHash = record.passwordHash || '';
+        const matchesHash = storedHash && storedHash === hashed;
+        const matchesLegacy = !storedHash && String(record.password || '') === password;
+        if (!matchesHash && !matchesLegacy) {
           return showAuthError('Incorrect password for this mobile number.');
+        }
+        if (matchesLegacy) {
+          await userRef.update({ passwordHash: hashed, password: null });
         }
         enterApp({ uid: `phone_${phone}`, displayName: record.name || name || `User ${phone.slice(-4)}`, phone, email: '' });
       } else {
@@ -261,7 +274,7 @@
         await userRef.set({
           phone,
           name: finalName,
-          password,
+          passwordHash: hashed,
           createdAt: new Date().toISOString()
         });
         enterApp({ uid: `phone_${phone}`, displayName: finalName, phone, email: '' });
@@ -282,16 +295,18 @@
     }
   });
 
-  els.facebookLoginBtn.addEventListener('click', async () => {
-    els.authError.classList.add('hidden');
-    try {
-      const auth = initFirebaseAuth();
-      const provider = new window.firebase.auth.FacebookAuthProvider();
-      await auth.signInWithPopup(provider);
-    } catch (e) {
-      showAuthError(`Facebook Sign-In: ${e.message}`);
-    }
-  });
+  if (els.facebookLoginBtn) {
+    els.facebookLoginBtn.addEventListener('click', async () => {
+      els.authError.classList.add('hidden');
+      try {
+        const auth = initFirebaseAuth();
+        const provider = new window.firebase.auth.FacebookAuthProvider();
+        await auth.signInWithPopup(provider);
+      } catch (e) {
+        showAuthError(`Facebook Sign-In: ${e.message}`);
+      }
+    });
+  }
 
   els.logoutBtn.addEventListener('click', doSignOut);
   els.settingsLogoutBtn.addEventListener('click', doSignOut);
@@ -444,7 +459,55 @@
     }
     state.stats.xp += amount;
     localStorage.setItem('vyoma_stats', JSON.stringify(state.stats));
-    renderXp();
+    // Sync plan updates to Firebase Cloud too
+  const openAdminBtn = document.getElementById('openAdminBtn');
+  const adminPanelBox = document.getElementById('adminPanelBox');
+  const adminStatsGrid = document.getElementById('adminStatsGrid');
+  const adminUsersList = document.getElementById('adminUsersList');
+  if (openAdminBtn) {
+    openAdminBtn.addEventListener('click', async () => {
+      const pin = prompt('Enter Admin PIN:');
+      if (!pin) return;
+      try {
+        const authRes = await fetch('/api/admin/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        if (!authRes.ok) return alert('Invalid Admin PIN.');
+        const { db } = initFirebase();
+        const [usersSnap, dataSnap] = await Promise.all([
+          db.ref('settings/vyoma/users').get(),
+          db.ref('settings/vyoma/userData').get()
+        ]);
+        const usersObj = usersSnap.exists() ? usersSnap.val() : {};
+        const dataObj = dataSnap.exists() ? dataSnap.val() : {};
+        const users = Object.values(usersObj);
+        const priceMap = { student: 49, pro: 149, yearly: 999 };
+        let paidCount = 0;
+        let revenue = 0;
+        adminUsersList.innerHTML = '';
+        users.forEach((u) => {
+          const planId = dataObj[`phone_${u.phone}`]?.plan?.id || 'free';
+          if (priceMap[planId]) { paidCount += 1; revenue += priceMap[planId]; }
+          const row = document.createElement('div');
+          row.className = 'item-card';
+          row.innerHTML = `<div><strong>${u.name || 'User'} (+91 ${u.phone})</strong><small>Plan: ${planId.toUpperCase()} • ${u.createdAt ? u.createdAt.slice(0, 10) : ''}</small></div>`;
+          adminUsersList.appendChild(row);
+        });
+        adminStatsGrid.innerHTML = `
+          <div class="action-card"><span>👥</span><strong>${users.length}</strong><small>Total Users</small></div>
+          <div class="action-card"><span>💎</span><strong>${paidCount}</strong><small>Paid Plans</small></div>
+          <div class="action-card"><span>💰</span><strong>₹${revenue}</strong><small>Est. Revenue</small></div>
+        `;
+        adminPanelBox.classList.remove('hidden');
+      } catch (e) {
+        alert(`Admin load error: ${e.message}`);
+      }
+    });
+  }
+
+  renderXp();
   };
   const renderXp = () => (els.xpBadge.textContent = `🔥 ${state.stats.streak}d • ${state.stats.xp} XP`);
 
@@ -619,7 +682,55 @@
     renderNotes();
     renderGoals();
     renderMemory();
-    renderXp();
+    // Sync plan updates to Firebase Cloud too
+  const openAdminBtn = document.getElementById('openAdminBtn');
+  const adminPanelBox = document.getElementById('adminPanelBox');
+  const adminStatsGrid = document.getElementById('adminStatsGrid');
+  const adminUsersList = document.getElementById('adminUsersList');
+  if (openAdminBtn) {
+    openAdminBtn.addEventListener('click', async () => {
+      const pin = prompt('Enter Admin PIN:');
+      if (!pin) return;
+      try {
+        const authRes = await fetch('/api/admin/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        if (!authRes.ok) return alert('Invalid Admin PIN.');
+        const { db } = initFirebase();
+        const [usersSnap, dataSnap] = await Promise.all([
+          db.ref('settings/vyoma/users').get(),
+          db.ref('settings/vyoma/userData').get()
+        ]);
+        const usersObj = usersSnap.exists() ? usersSnap.val() : {};
+        const dataObj = dataSnap.exists() ? dataSnap.val() : {};
+        const users = Object.values(usersObj);
+        const priceMap = { student: 49, pro: 149, yearly: 999 };
+        let paidCount = 0;
+        let revenue = 0;
+        adminUsersList.innerHTML = '';
+        users.forEach((u) => {
+          const planId = dataObj[`phone_${u.phone}`]?.plan?.id || 'free';
+          if (priceMap[planId]) { paidCount += 1; revenue += priceMap[planId]; }
+          const row = document.createElement('div');
+          row.className = 'item-card';
+          row.innerHTML = `<div><strong>${u.name || 'User'} (+91 ${u.phone})</strong><small>Plan: ${planId.toUpperCase()} • ${u.createdAt ? u.createdAt.slice(0, 10) : ''}</small></div>`;
+          adminUsersList.appendChild(row);
+        });
+        adminStatsGrid.innerHTML = `
+          <div class="action-card"><span>👥</span><strong>${users.length}</strong><small>Total Users</small></div>
+          <div class="action-card"><span>💎</span><strong>${paidCount}</strong><small>Paid Plans</small></div>
+          <div class="action-card"><span>💰</span><strong>₹${revenue}</strong><small>Est. Revenue</small></div>
+        `;
+        adminPanelBox.classList.remove('hidden');
+      } catch (e) {
+        alert(`Admin load error: ${e.message}`);
+      }
+    });
+  }
+
+  renderXp();
     alert('All local data deleted.');
   });
 
@@ -1011,6 +1122,54 @@
     state.notes.unshift({ id: Date.now(), text: els.noteInput.value.trim(), createdAt: new Date().toLocaleString() });
     els.noteInput.value = ''; saveNotes(); renderNotes();
   });
+
+  // Sync plan updates to Firebase Cloud too
+  const openAdminBtn = document.getElementById('openAdminBtn');
+  const adminPanelBox = document.getElementById('adminPanelBox');
+  const adminStatsGrid = document.getElementById('adminStatsGrid');
+  const adminUsersList = document.getElementById('adminUsersList');
+  if (openAdminBtn) {
+    openAdminBtn.addEventListener('click', async () => {
+      const pin = prompt('Enter Admin PIN:');
+      if (!pin) return;
+      try {
+        const authRes = await fetch('/api/admin/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        if (!authRes.ok) return alert('Invalid Admin PIN.');
+        const { db } = initFirebase();
+        const [usersSnap, dataSnap] = await Promise.all([
+          db.ref('settings/vyoma/users').get(),
+          db.ref('settings/vyoma/userData').get()
+        ]);
+        const usersObj = usersSnap.exists() ? usersSnap.val() : {};
+        const dataObj = dataSnap.exists() ? dataSnap.val() : {};
+        const users = Object.values(usersObj);
+        const priceMap = { student: 49, pro: 149, yearly: 999 };
+        let paidCount = 0;
+        let revenue = 0;
+        adminUsersList.innerHTML = '';
+        users.forEach((u) => {
+          const planId = dataObj[`phone_${u.phone}`]?.plan?.id || 'free';
+          if (priceMap[planId]) { paidCount += 1; revenue += priceMap[planId]; }
+          const row = document.createElement('div');
+          row.className = 'item-card';
+          row.innerHTML = `<div><strong>${u.name || 'User'} (+91 ${u.phone})</strong><small>Plan: ${planId.toUpperCase()} • ${u.createdAt ? u.createdAt.slice(0, 10) : ''}</small></div>`;
+          adminUsersList.appendChild(row);
+        });
+        adminStatsGrid.innerHTML = `
+          <div class="action-card"><span>👥</span><strong>${users.length}</strong><small>Total Users</small></div>
+          <div class="action-card"><span>💎</span><strong>${paidCount}</strong><small>Paid Plans</small></div>
+          <div class="action-card"><span>💰</span><strong>₹${revenue}</strong><small>Est. Revenue</small></div>
+        `;
+        adminPanelBox.classList.remove('hidden');
+      } catch (e) {
+        alert(`Admin load error: ${e.message}`);
+      }
+    });
+  }
 
   renderXp();
   renderSessions();

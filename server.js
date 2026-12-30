@@ -174,6 +174,14 @@ function autoPersistFiles(actions) {
 app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
 app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
 
+// Admin PIN check (set ADMIN_PIN in Render Environment Variables for custom PIN)
+app.post('/api/admin/verify', (req, res) => {
+  const pin = String(req.body?.pin || '').trim();
+  const expected = process.env.ADMIN_PIN || '2026';
+  if (!pin || pin !== expected) return res.status(401).json({ ok: false, error: 'Invalid Admin PIN' });
+  return res.json({ ok: true });
+});
+
 app.get('/api/plans', (_req, res) => {
   res.json({
     razorpayKeyId: PUBLIC_RAZORPAY_KEY_ID,
@@ -186,13 +194,13 @@ app.get('/api/status', (_req, res) => {
   res.json({
     ok: true,
     name: 'VYOMA AI Agent',
-    version: '3.0.0',
+    version: '4.5.0',
     model: MODEL,
     geminiConfigured: hasApiKey(),
     razorpayConfigured: Boolean(PUBLIC_RAZORPAY_KEY_ID),
     paymentVerification: Boolean(RAZORPAY_KEY_SECRET),
     modes: Object.keys(MODE_INSTRUCTIONS),
-    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'pdf_analyzer', 'goals', 'memory', 'multi_chat', 'themes']
+    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'pdf_analyzer', 'image_studio', 'goals', 'memory', 'multi_chat', 'themes', 'admin_panel']
   });
 });
 
