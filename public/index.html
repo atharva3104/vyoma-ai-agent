@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#06b6d4" />
+  <title>VYOMA — Autonomous AI Agent</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles.css?v=3" />
+  <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="mini-orb"></div>
+        <div>
+          <h1>VYOMA</h1>
+          <p id="statusSubtitle">Initializing systems...</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="langSelect" title="Voice Language">
+          <option value="mr-IN">मराठी</option>
+          <option value="hi-IN">हिंदी</option>
+          <option value="en-IN" selected>English</option>
+        </select>
+        <button id="ttsToggle" class="icon-btn active" title="Toggle Voice Output">🔊</button>
+      </div>
+    </header>
+
+    <!-- Active Timer Banner -->
+    <div id="timerBanner" class="timer-banner hidden">
+      <span>⏱️ Timer: <strong id="timerDisplay">00:00</strong></span>
+      <button id="timerStopBtn" class="chip-btn">Stop</button>
+    </div>
+
+    <!-- Main View: Chat / Assistant -->
+    <main id="view-chat" class="view active">
+      <div class="mode-strip">
+        <button class="mode-pill active" data-mode="general">✨ All-in-One</button>
+        <button class="mode-pill" data-mode="coder">💻 Coder & Builder</button>
+        <button class="mode-pill" data-mode="student">🎓 Student</button>
+        <button class="mode-pill" data-mode="job">💼 Job & Office</button>
+        <button class="mode-pill" data-mode="mobile">📱 Mobile Actions</button>
+      </div>
+
+      <section class="orb-hero" id="orbHero">
+        <div class="orb-ring ring-outer"></div>
+        <div class="orb-ring ring-mid"></div>
+        <button id="orbButton" class="orb-core" aria-label="Speak to VYOMA">
+          <span class="orb-icon">🎙️</span>
+        </button>
+        <p id="orbCaption" class="orb-caption">Tap the orb to speak, attach a photo, or build an app</p>
+      </section>
+
+      <div class="suggestions" id="suggestions">
+        <button class="suggest-chip" data-prompt="Build a modern responsive portfolio webpage and save it as portfolio.html">💻 Build Webpage</button>
+        <button class="suggest-chip" data-prompt="मला उद्याच्या अभ्यासाचा प्लॅन बनवून दे">📅 Study Plan</button>
+        <button class="suggest-chip" data-prompt="Write a professional leave email for tomorrow">✉️ Office Email</button>
+        <button class="suggest-chip" data-prompt="Set timer for 5 minutes">⏱️ 5m Timer</button>
+      </div>
+
+      <div id="chatMessages" class="chat-messages"></div>
+    </main>
+
+    <!-- View: Studio / Workspace (Antigravity-style files & live preview!) -->
+    <main id="view-studio" class="view">
+      <div class="section-header">
+        <h2>⚡ VYOMA Studio (Workspace)</h2>
+        <p>Files created by VYOMA — edit, download, or live preview HTML apps</p>
+      </div>
+      <div class="studio-toolbar">
+        <button id="newFileBtn" class="chip-btn">➕ New File</button>
+        <button id="refreshFilesBtn" class="chip-btn">🔄 Refresh</button>
+      </div>
+      <div id="fileList" class="item-list"></div>
+
+      <div id="editorBox" class="editor-box hidden">
+        <div class="editor-head">
+          <strong id="editorFileName">file.html</strong>
+          <div class="editor-btns">
+            <button id="previewFileBtn" class="chip-btn hidden">👁️ Live Preview</button>
+            <button id="downloadFileBtn" class="chip-btn">⬇️ Download</button>
+            <button id="saveFileBtn" class="primary-btn small-btn">Save</button>
+          </div>
+        </div>
+        <textarea id="editorTextarea" spellcheck="false"></textarea>
+        <iframe id="previewFrame" class="preview-frame hidden" sandbox="allow-scripts allow-same-origin"></iframe>
+      </div>
+    </main>
+
+    <!-- View: Actions (Mobile Device Shortcuts + URL Reader) -->
+    <main id="view-actions" class="view">
+      <div class="section-header">
+        <h2>📱 Mobile & Smart Tools</h2>
+        <p>Permission-based device actions & web utilities</p>
+      </div>
+      <div class="action-grid">
+        <button class="action-card" data-action="call"><span>📞</span><strong>Phone Call</strong><small>Dial any number</small></button>
+        <button class="action-card" data-action="whatsapp"><span>💬</span><strong>WhatsApp</strong><small>Quick message</small></button>
+        <button class="action-card" data-action="maps"><span>🗺️</span><strong>Google Maps</strong><small>Navigate anywhere</small></button>
+        <button class="action-card" data-action="youtube"><span>▶️</span><strong>YouTube</strong><small>Search & play</small></button>
+        <button class="action-card" data-action="summarize"><span>🌍</span><strong>Read Webpage</strong><small>Summarize any URL</small></button>
+        <button class="action-card" data-action="email"><span>✉️</span><strong>Send Email</strong><small>Open mail draft</small></button>
+        <button class="action-card" data-action="timer"><span>⏱️</span><strong>Focus Timer</strong><small>Study / Pomodoro</small></button>
+        <button class="action-card" data-action="share"><span>📤</span><strong>Share</strong><small>Native share menu</small></button>
+      </div>
+    </main>
+
+    <!-- View: Notes & Tasks -->
+    <main id="view-notes" class="view">
+      <div class="section-header">
+        <h2>📝 Smart Notes & Reminders</h2>
+        <p>Saved locally on your device</p>
+      </div>
+      <form id="taskForm" class="inline-form">
+        <input id="taskInput" type="text" placeholder="Add reminder or task..." required />
+        <input id="taskTimeInput" type="text" placeholder="Time" class="small-input" />
+        <button type="submit" class="primary-btn">Add</button>
+      </form>
+      <div id="taskList" class="item-list" style="margin-bottom:16px"></div>
+
+      <form id="noteForm" class="inline-form">
+        <input id="noteInput" type="text" placeholder="Write a quick note..." required />
+        <button type="submit" class="primary-btn">Save</button>
+      </form>
+      <div id="noteList" class="item-list"></div>
+    </main>
+
+    <!-- View: Plans & Subscription (Razorpay) -->
+    <main id="view-plans" class="view">
+      <div class="section-header">
+        <h2>💎 VYOMA Subscription Plans</h2>
+        <p id="currentPlanInfo">Active Plan: Free Starter (15 commands / day)</p>
+      </div>
+      <div id="plansGrid" class="plans-grid"></div>
+      <p class="plan-note">
+        🔒 Secure payments powered by Razorpay (UPI, GPay, PhonePe, Cards).<br />
+        <small>Note: For Google Play Store launch, digital subscriptions must also support Google Play Billing / User Choice Billing.</small>
+      </p>
+    </main>
+
+    <!-- Attached image preview bar -->
+    <div id="attachPreview" class="attach-preview hidden">
+      <img id="attachThumb" alt="Attached" />
+      <span id="attachName">Image attached</span>
+      <button type="button" id="attachClearBtn" class="chip-btn">✕</button>
+    </div>
+
+    <!-- Chat Composer -->
+    <form id="chatForm" class="composer">
+      <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
+      <button type="button" id="attachBtn" class="icon-btn" title="Attach Photo / Screenshot (Vision AI)">📎</button>
+      <button type="button" id="micBtn" class="icon-btn" title="Voice Input">🎙️</button>
+      <input id="chatInput" type="text" placeholder="Ask VYOMA to build, solve, or act..." autocomplete="off" />
+      <button type="submit" id="sendBtn" class="send-btn" title="Send">➤</button>
+    </form>
+
+    <!-- Fixed 5-Tab Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="chat"><span>🤖</span><small>VYOMA</small></button>
+      <button class="nav-btn" data-tab="studio"><span>⚡</span><small>Studio</small></button>
+      <button class="nav-btn" data-tab="actions"><span>📱</span><small>Actions</small></button>
+      <button class="nav-btn" data-tab="notes"><span>📝</span><small>Notes</small></button>
+      <button class="nav-btn" data-tab="plans"><span>💎</span><small>Plans</small></button>
+    </nav>
+  </div>
+
+  <script src="/app.js?v=3"></script>
+</body>
+</html>

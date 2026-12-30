@@ -1,0 +1,17 @@
+{
+  "name": "jarvis-ai-agent",
+  "version": "1.0.0",
+  "description": "All-in-one JARVIS-style AI Agent (Web + PWA + Android-ready) powered by Google Gemini API",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
