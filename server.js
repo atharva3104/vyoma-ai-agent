@@ -414,50 +414,92 @@ app.post('/api/tools/fetch-url', async (req, res) => {
   }
 });
 
-// AI Image Generation & Editing (Gemini Nano Banana 2.1)
+// AI Image Generation & Editing (Gemini Nano Banana 2.1 + FREE Pollinations.ai fallback!)
 app.post('/api/tools/image', async (req, res) => {
-  try {
-    const prompt = String(req.body?.prompt || '').trim();
-    const imageBase64 = req.body?.imageBase64 || null;
-    const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
+  const prompt = String(req.body?.prompt || '').trim();
+  const imageBase64 = req.body?.imageBase64 || null;
+  const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
 
-    if (!prompt) return res.status(400).json({ error: 'Prompt is required.' });
-    if (!hasApiKey()) return res.status(400).json({ error: 'GEMINI_API_KEY is not configured.' });
-    const client = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: { apiVersion: 'v1beta' }
-    });
+  if (!prompt) return res.status(400).json({ error: 'Prompt is required.' });
 
-    const input = imageBase64
-      ? [
-          { type: 'text', text: prompt },
+  // 1. Try Gemini Nano Banana 2.1 first (works automatically when Paid Tier billing is enabled)
+  if (hasApiKey()) {
+    try {
+      const client = new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY,
+        httpOptions: { apiVersion: 'v1beta' }
+      });
+      const input = imageBase64
+        ? [
+            { type: 'text', text: prompt },
+            { type: 'image', data: imageBase64, mime_type: imageMimeType }
+          ]
+        : prompt;
+
+      const interaction = await client.interactions.create({
+        model: process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1',
+        input,
+        response_modalities: ['text', 'image']
+      });
+
+      const outImg = interaction.output_image;
+      if (outImg?.data) {
+        return res.json({
+          ok: true,
+          provider: 'gemini',
+          imageBase64: outImg.data,
+          mimeType: outImg.mime_type || 'image/png',
+          text: interaction.output_text || 'Generated with Gemini!'
+        });
+      }
+    } catch (geminiErr) {
+      console.warn('Gemini image tier unavailable, using free fallback:', geminiErr?.message || geminiErr);
+    }
+  }
+
+  // 2. FREE fallback: If editing an uploaded image, use Gemini Vision (free tier) to craft an exact generation prompt
+  let finalPrompt = prompt;
+  if (imageBase64 && hasApiKey()) {
+    try {
+      const visionClient = getClient();
+      const desc = await visionClient.interactions.create({
+        model: MODEL,
+        input: [
+          {
+            type: 'text',
+            text: `Describe this image in detail, then rewrite a single vivid image-generation prompt applying this exact edit request: "${prompt}". Output ONLY the final prompt text.`
+          },
           { type: 'image', data: imageBase64, mime_type: imageMimeType }
         ]
-      : prompt;
-
-    const interaction = await client.interactions.create({
-      model: process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1',
-      input,
-      response_modalities: ['text', 'image']
-    });
-
-    const outImg = interaction.output_image;
-    if (!outImg?.data) {
-      return res.status(502).json({
-        error: interaction.output_text || 'No image was returned by the model.'
       });
+      if (desc.output_text?.trim()) finalPrompt = desc.output_text.trim().slice(0, 600);
+    } catch (e) {
+      console.warn('Vision prompt rewrite skipped:', e?.message || e);
     }
+  }
 
+  try {
+    const seed = Math.floor(Math.random() * 1000000);
+    const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(finalPrompt)}?width=1024&height=1024&seed=${seed}&nologo=true`;
+    const imgResp = await fetch(pollUrl, { signal: AbortSignal.timeout(45000) });
+    if (!imgResp.ok) {
+      throw new Error(`Free image service returned HTTP ${imgResp.status}`);
+    }
+    const arrayBuf = await imgResp.arrayBuffer();
+    const b64 = Buffer.from(arrayBuf).toString('base64');
     return res.json({
       ok: true,
-      imageBase64: outImg.data,
-      mimeType: outImg.mime_type || 'image/png',
-      text: interaction.output_text || 'Done!'
+      provider: 'pollinations-free',
+      imageBase64: b64,
+      mimeType: imgResp.headers.get('content-type') || 'image/jpeg',
+      text: imageBase64
+        ? '✨ Free AI Edit completed (Vision + Pollinations.ai)!'
+        : '✨ Generated for FREE with Pollinations.ai!'
     });
   } catch (err) {
-    console.error('VYOMA /api/tools/image error:', err);
+    console.error('VYOMA free image fallback error:', err);
     return res.status(500).json({
-      error: err?.message || 'Image generation/editing failed.'
+      error: err?.message || 'Image generation failed. Please try again.'
     });
   }
 });
