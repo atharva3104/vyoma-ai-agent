@@ -966,4 +966,67 @@
   renderMemory();
   renderTasks();
   renderNotes();
+
+  // AI Image Studio (Generate & Edit via Gemini Nano Banana 2.1)
+  const imgStudioFile = document.getElementById('imgStudioFile');
+  const imgStudioPrompt = document.getElementById('imgStudioPrompt');
+  const imgStudioRunBtn = document.getElementById('imgStudioRunBtn');
+  const imgStudioDownloadBtn = document.getElementById('imgStudioDownloadBtn');
+  const imgStudioStatus = document.getElementById('imgStudioStatus');
+  const imgStudioResult = document.getElementById('imgStudioResult');
+  let lastImgDataUrl = '';
+
+  if (imgStudioRunBtn) {
+    imgStudioRunBtn.addEventListener('click', async () => {
+      const promptText = imgStudioPrompt.value.trim();
+      if (!promptText) {
+        imgStudioStatus.textContent = 'Please enter a prompt describing the image or edit.';
+        return;
+      }
+      imgStudioStatus.textContent = '✨ Creating/editing image with Gemini...';
+      imgStudioResult.classList.add('hidden');
+      imgStudioDownloadBtn.classList.add('hidden');
+      imgStudioRunBtn.disabled = true;
+
+      let imageBase64 = null;
+      let imageMimeType = 'image/jpeg';
+      const file = imgStudioFile.files?.[0];
+      if (file) {
+        imageMimeType = file.type || 'image/jpeg';
+        imageBase64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.readAsDataURL(file);
+        });
+      }
+
+      try {
+        const res = await fetch('/api/tools/image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: promptText, imageBase64, imageMimeType })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.imageBase64) throw new Error(data.error || 'Image generation failed');
+        lastImgDataUrl = `data:${data.mimeType || 'image/png'};base64,${data.imageBase64}`;
+        imgStudioResult.src = lastImgDataUrl;
+        imgStudioResult.classList.remove('hidden');
+        imgStudioDownloadBtn.classList.remove('hidden');
+        imgStudioStatus.textContent = data.text || 'Done!';
+        awardXp(20);
+      } catch (e) {
+        imgStudioStatus.textContent = `⚠️ ${e.message}`;
+      } finally {
+        imgStudioRunBtn.disabled = false;
+      }
+    });
+
+    imgStudioDownloadBtn.addEventListener('click', () => {
+      if (!lastImgDataUrl) return;
+      const a = document.createElement('a');
+      a.href = lastImgDataUrl;
+      a.download = `vyoma-image-${Date.now()}.png`;
+      a.click();
+    });
+  }
 })();

@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#06b6d4" />
-  <title>VYOMA v3.5 — Autonomous AI Agent</title>
+  <title>VYOMA v3.6 — Autonomous AI Agent</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
   <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js" defer></script>
@@ -103,7 +103,7 @@
         <div class="brand">
           <button id="sidebarOpenBtn" class="icon-btn" title="Open menu">☰</button>
           <div>
-            <h1>VYOMA <span class="ver-tag">v3.5</span></h1>
+            <h1>VYOMA <span class="ver-tag">v3.6</span></h1>
             <p id="statusSubtitle">Initializing systems...</p>
           </div>
         </div>
@@ -197,6 +197,19 @@
           <button class="action-card" data-action="email"><span>✉️</span><strong>Send Email</strong><small>Open mail draft</small></button>
           <button class="action-card" data-action="timer"><span>⏱️</span><strong>Focus Timer</strong><small>Study / Pomodoro</small></button>
         </div>
+
+        <div class="editor-box" style="margin-top:16px">
+          <h3 class="sub-heading" style="margin-top:0">🎨 AI Image Studio (Generate &amp; Edit)</h3>
+          <p style="font-size:12px;color:var(--muted)">Upload a photo to edit it, or describe a new image to create!</p>
+          <input type="file" id="imgStudioFile" accept="image/*" style="font-size:12px;color:var(--muted)" />
+          <input id="imgStudioPrompt" type="text" placeholder="e.g. Change background to sunset beach / Make a 3D logo" style="background:var(--surface-light);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:10px;font-size:13px" />
+          <div style="display:flex;gap:8px">
+            <button id="imgStudioRunBtn" class="primary-btn" style="padding:10px 14px">✨ Generate / Edit</button>
+            <button id="imgStudioDownloadBtn" class="chip-btn hidden">⬇️ Download</button>
+          </div>
+          <p id="imgStudioStatus" style="font-size:12px;color:var(--muted)"></p>
+          <img id="imgStudioResult" class="hidden" alt="Generated result" style="width:100%;max-height:360px;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#020617" />
+        </div>
       </main>
 
       <!-- Automations & Hub View -->
@@ -288,6 +301,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>

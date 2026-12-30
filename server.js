@@ -394,6 +394,51 @@ app.post('/api/tools/fetch-url', async (req, res) => {
   }
 });
 
+// AI Image Generation & Editing (Gemini Nano Banana 2.1)
+app.post('/api/tools/image', async (req, res) => {
+  try {
+    const prompt = String(req.body?.prompt || '').trim();
+    const imageBase64 = req.body?.imageBase64 || null;
+    const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
+
+    if (!prompt) return res.status(400).json({ error: 'Prompt is required.' });
+    const client = getClient();
+    if (!client) return res.status(400).json({ error: 'GEMINI_API_KEY is not configured.' });
+
+    const input = imageBase64
+      ? [
+          { type: 'text', text: prompt },
+          { type: 'image', data: imageBase64, mime_type: imageMimeType }
+        ]
+      : prompt;
+
+    const interaction = await client.interactions.create({
+      model: process.env.GEMINI_IMAGE_MODEL || 'gemini-nano-banana-2.1',
+      input,
+      response_modalities: ['text', 'image']
+    });
+
+    const outImg = interaction.output_image;
+    if (!outImg?.data) {
+      return res.status(502).json({
+        error: interaction.output_text || 'No image was returned by the model.'
+      });
+    }
+
+    return res.json({
+      ok: true,
+      imageBase64: outImg.data,
+      mimeType: outImg.mime_type || 'image/png',
+      text: interaction.output_text || 'Done!'
+    });
+  } catch (err) {
+    console.error('VYOMA /api/tools/image error:', err);
+    return res.status(500).json({
+      error: err?.message || 'Image generation/editing failed.'
+    });
+  }
+});
+
 // Main AI Agent Chat (Text + Vision Image + PDF/Document + Long-Term Memory!)
 app.post('/api/chat', async (req, res) => {
   try {
