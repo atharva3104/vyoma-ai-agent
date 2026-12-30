@@ -422,8 +422,11 @@ app.post('/api/tools/image', async (req, res) => {
     const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
 
     if (!prompt) return res.status(400).json({ error: 'Prompt is required.' });
-    const client = getClient();
-    if (!client) return res.status(400).json({ error: 'GEMINI_API_KEY is not configured.' });
+    if (!hasApiKey()) return res.status(400).json({ error: 'GEMINI_API_KEY is not configured.' });
+    const client = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { apiVersion: 'v1beta' }
+    });
 
     const input = imageBase64
       ? [
