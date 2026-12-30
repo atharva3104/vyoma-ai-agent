@@ -6,7 +6,11 @@
     previousInteractionId: null,
     tasks: JSON.parse(localStorage.getItem('vyoma_tasks') || '[]'),
     notes: JSON.parse(localStorage.getItem('vyoma_notes') || '[]'),
-    plan: JSON.parse(localStorage.getItem('vyoma_plan') || '{"id":"free","name":"Free Starter","dailyLimit":15}'),
+    goals: JSON.parse(localStorage.getItem('vyoma_goals') || '[]'),
+    memory: JSON.parse(localStorage.getItem('vyoma_memory') || '[]'),
+    chatLog: JSON.parse(localStorage.getItem('vyoma_chat_log') || '[]'),
+    stats: JSON.parse(localStorage.getItem('vyoma_stats') || '{"xp":0,"streak":1,"lastDay":""}'),
+    plan: JSON.parse(localStorage.getItem('vyoma_plan') || '{"id":"free","name":"Free Starter","dailyLimit":20}'),
     usage: JSON.parse(localStorage.getItem('vyoma_usage') || '{"date":"","count":0}'),
     plans: [],
     razorpayKeyId: 'rzp_live_TfQXrLjDz1z9nO',
@@ -18,6 +22,7 @@
 
   const els = {
     statusSubtitle: document.getElementById('statusSubtitle'),
+    xpBadge: document.getElementById('xpBadge'),
     langSelect: document.getElementById('langSelect'),
     ttsToggle: document.getElementById('ttsToggle'),
     orbHero: document.getElementById('orbHero'),
@@ -40,13 +45,20 @@
     fileList: document.getElementById('fileList'),
     newFileBtn: document.getElementById('newFileBtn'),
     refreshFilesBtn: document.getElementById('refreshFilesBtn'),
+    exportChatBtn: document.getElementById('exportChatBtn'),
     editorBox: document.getElementById('editorBox'),
     editorFileName: document.getElementById('editorFileName'),
     editorTextarea: document.getElementById('editorTextarea'),
+    runJsBtn: document.getElementById('runJsBtn'),
+    runOutput: document.getElementById('runOutput'),
     saveFileBtn: document.getElementById('saveFileBtn'),
     downloadFileBtn: document.getElementById('downloadFileBtn'),
     previewFileBtn: document.getElementById('previewFileBtn'),
     previewFrame: document.getElementById('previewFrame'),
+    goalList: document.getElementById('goalList'),
+    memoryForm: document.getElementById('memoryForm'),
+    memoryInput: document.getElementById('memoryInput'),
+    memoryList: document.getElementById('memoryList'),
     taskForm: document.getElementById('taskForm'),
     taskInput: document.getElementById('taskInput'),
     taskTimeInput: document.getElementById('taskTimeInput'),
@@ -59,6 +71,28 @@
   };
 
   const todayKey = () => new Date().toISOString().slice(0, 10);
+  const saveTasks = () => localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks));
+  const saveNotes = () => localStorage.setItem('vyoma_notes', JSON.stringify(state.notes));
+  const saveGoals = () => localStorage.setItem('vyoma_goals', JSON.stringify(state.goals));
+  const saveMemory = () => localStorage.setItem('vyoma_memory', JSON.stringify(state.memory));
+  const saveChatLog = () => localStorage.setItem('vyoma_chat_log', JSON.stringify(state.chatLog.slice(-60)));
+
+  const awardXp = (amount = 10) => {
+    const t = todayKey();
+    if (state.stats.lastDay !== t) {
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      state.stats.streak = state.stats.lastDay === yesterday ? state.stats.streak + 1 : 1;
+      state.stats.lastDay = t;
+    }
+    state.stats.xp += amount;
+    localStorage.setItem('vyoma_stats', JSON.stringify(state.stats));
+    renderXp();
+  };
+
+  const renderXp = () => {
+    if (els.xpBadge) els.xpBadge.textContent = `🔥 ${state.stats.streak}d • ${state.stats.xp} XP`;
+  };
+
   const getTodayCount = () => (state.usage.date === todayKey() ? state.usage.count : 0);
   const incrementUsage = () => {
     const t = todayKey();
@@ -66,9 +100,6 @@
     localStorage.setItem('vyoma_usage', JSON.stringify(state.usage));
     updatePlanBanner();
   };
-
-  const saveTasks = () => localStorage.setItem('vyoma_tasks', JSON.stringify(state.tasks));
-  const saveNotes = () => localStorage.setItem('vyoma_notes', JSON.stringify(state.notes));
 
   const formatTime = (sec) =>
     `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -94,7 +125,6 @@
       els.statusSubtitle.textContent = 'Offline Mode';
     });
 
-  // Switch tab helper
   const switchTab = (tab) => {
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
@@ -104,14 +134,14 @@
     if (tab === 'studio') loadWorkspaceFiles();
   };
 
-  // Studio / Workspace File Explorer
+  // Studio / Workspace + JS Sandbox Runner
   const loadWorkspaceFiles = async () => {
     try {
       const res = await fetch('/api/workspace/files');
       const data = await res.json();
       els.fileList.innerHTML = '';
       if (!data.files?.length) {
-        els.fileList.innerHTML = '<div class="item-card"><span style="color:#94a3b8">No files yet. Ask VYOMA in Coder Mode to build an HTML/JS/Python file!</span></div>';
+        els.fileList.innerHTML = '<div class="item-card"><span style="color:#94a3b8">No files yet. Ask VYOMA in Coder Mode to build an HTML or JS file!</span></div>';
         return;
       }
       data.files.forEach((f) => {
@@ -151,11 +181,14 @@
     els.editorTextarea.value = data.content;
     els.editorBox.classList.remove('hidden');
     els.previewFrame.classList.add('hidden');
-    els.previewFileBtn.classList.toggle('hidden', !data.name.toLowerCase().endsWith('.html'));
+    els.runOutput.classList.add('hidden');
+    const lower = data.name.toLowerCase();
+    els.previewFileBtn.classList.toggle('hidden', !lower.endsWith('.html'));
+    els.runJsBtn.classList.toggle('hidden', !lower.endsWith('.js'));
   };
 
   els.newFileBtn.addEventListener('click', async () => {
-    const name = prompt('Enter filename (e.g. index.html, notes.md, script.py):');
+    const name = prompt('Enter filename (e.g. demo.js, index.html, notes.md):');
     if (!name) return;
     await fetch('/api/workspace/write', {
       method: 'POST',
@@ -168,6 +201,15 @@
 
   els.refreshFilesBtn.addEventListener('click', loadWorkspaceFiles);
 
+  els.exportChatBtn.addEventListener('click', () => {
+    const md = state.chatLog.map((m) => `### ${m.role === 'user' ? 'You' : 'VYOMA'}\n${m.text}\n`).join('\n');
+    const blob = new Blob([md || 'No chat history yet.'], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vyoma-chat-${todayKey()}.md`;
+    a.click();
+  });
+
   els.saveFileBtn.addEventListener('click', async () => {
     if (!state.activeFile) return;
     await fetch('/api/workspace/write', {
@@ -178,6 +220,27 @@
     loadWorkspaceFiles();
     els.saveFileBtn.textContent = 'Saved ✅';
     setTimeout(() => (els.saveFileBtn.textContent = 'Save'), 1200);
+  });
+
+  els.runJsBtn.addEventListener('click', async () => {
+    els.runOutput.classList.remove('hidden');
+    els.runOutput.textContent = 'Running in sandbox...';
+    try {
+      const r = await fetch('/api/tools/run-js', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: els.editorTextarea.value })
+      });
+      const data = await r.json();
+      const out = [];
+      if (data.logs?.length) out.push(...data.logs);
+      if (data.result !== null && data.result !== undefined) out.push(`→ ${data.result}`);
+      if (data.error) out.push(`ERROR: ${data.error}`);
+      els.runOutput.textContent = out.length ? out.join('\n') : '(Finished with no output)';
+      awardXp(5);
+    } catch (e) {
+      els.runOutput.textContent = `ERROR: ${e.message}`;
+    }
   });
 
   els.downloadFileBtn.addEventListener('click', () => {
@@ -198,6 +261,90 @@
     });
     els.previewFrame.src = `/preview/${state.activeFile}?t=${Date.now()}`;
     els.previewFrame.classList.remove('hidden');
+  });
+
+  // Render Goals
+  const renderGoals = () => {
+    els.goalList.innerHTML = state.goals.length
+      ? ''
+      : '<div class="item-card"><span style="color:#94a3b8">No goals yet. Ask VYOMA: "Create a 30-day roadmap to learn Python"!</span></div>';
+    state.goals.forEach((goal) => {
+      const doneCount = goal.steps.filter((s) => s.done).length;
+      const pct = goal.steps.length ? Math.round((doneCount / goal.steps.length) * 100) : 0;
+      const card = document.createElement('div');
+      card.className = 'goal-card';
+      const head = document.createElement('div');
+      head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px';
+      head.innerHTML = `<strong>${goal.title} (${pct}%)</strong>`;
+      const delBtn = document.createElement('button');
+      delBtn.className = 'chip-btn';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', () => {
+        state.goals = state.goals.filter((g) => g.id !== goal.id);
+        saveGoals();
+        renderGoals();
+      });
+      head.appendChild(delBtn);
+      card.appendChild(head);
+
+      const bar = document.createElement('div');
+      bar.className = 'goal-bar';
+      bar.innerHTML = `<div class="goal-fill" style="width:${pct}%"></div>`;
+      card.appendChild(bar);
+
+      goal.steps.forEach((step, idx) => {
+        const label = document.createElement('label');
+        label.className = 'goal-step';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = step.done;
+        cb.addEventListener('change', () => {
+          goal.steps[idx].done = cb.checked;
+          if (cb.checked) awardXp(15);
+          saveGoals();
+          renderGoals();
+        });
+        const span = document.createElement('span');
+        span.textContent = step.text;
+        if (step.done) span.style.textDecoration = 'line-through';
+        label.append(cb, span);
+        card.appendChild(label);
+      });
+      els.goalList.appendChild(card);
+    });
+  };
+
+  // Render Memory
+  const renderMemory = () => {
+    els.memoryList.innerHTML = state.memory.length
+      ? ''
+      : '<div class="item-card"><span style="color:#94a3b8">No saved memories yet. Tell VYOMA your name, college, or job!</span></div>';
+    state.memory.forEach((mem, idx) => {
+      const row = document.createElement('div');
+      row.className = 'item-card';
+      row.innerHTML = `<span>🧠 ${mem}</span>`;
+      const btn = document.createElement('button');
+      btn.className = 'chip-btn';
+      btn.textContent = 'Forget';
+      btn.addEventListener('click', () => {
+        state.memory.splice(idx, 1);
+        saveMemory();
+        renderMemory();
+      });
+      row.appendChild(btn);
+      els.memoryList.appendChild(row);
+    });
+  };
+
+  els.memoryForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = els.memoryInput.value.trim();
+    if (!val) return;
+    state.memory.unshift(val);
+    els.memoryInput.value = '';
+    saveMemory();
+    renderMemory();
+    awardXp(5);
   });
 
   // Razorpay Subscription Plans
@@ -295,14 +442,12 @@
     };
     reader.readAsDataURL(file);
   });
-
   els.attachClearBtn.addEventListener('click', () => {
     state.attachedImage = null;
     els.imageFileInput.value = '';
     els.attachPreview.classList.add('hidden');
   });
 
-  // Voice Output (TTS)
   const speak = (text) => {
     if (!state.ttsEnabled || !('speechSynthesis' in window) || !text) return;
     try {
@@ -314,7 +459,6 @@
     } catch {}
   };
 
-  // Timer
   const startTimer = (seconds) => {
     const secs = Math.max(5, Number(seconds) || 300);
     clearInterval(state.timerInterval);
@@ -337,7 +481,6 @@
     els.timerBanner.classList.add('hidden');
   });
 
-  // Permission-based Web & Android Device Action Executor
   const executeAction = (action) => {
     const native = window.JarvisAndroid;
     const type = action.type;
@@ -369,6 +512,10 @@
       openWorkspaceFile(value);
     } else if (type === 'list_files') {
       switchTab('studio');
+    } else if (type === 'create_goal') {
+      switchTab('notes');
+    } else if (type === 'save_memory') {
+      switchTab('notes');
     } else if (type === 'add_note') {
       state.notes.unshift({ id: Date.now(), text: value, createdAt: new Date().toLocaleString() });
       saveNotes();
@@ -382,8 +529,7 @@
     }
   };
 
-  // Chat UI
-  const addMessage = (role, text, actions = []) => {
+  const addMessage = (role, text, actions = [], log = true) => {
     const bubble = document.createElement('div');
     bubble.className = `msg ${role}`;
     bubble.textContent = text;
@@ -393,7 +539,10 @@
       actions.forEach((act) => {
         const btn = document.createElement('button');
         btn.className = 'exec-btn';
-        btn.textContent = act.type === 'write_file' ? `⚡ Open ${act.value}` : `▶ ${act.label || act.type}`;
+        btn.textContent =
+          act.type === 'write_file' ? `⚡ Open ${act.value}`
+            : act.type === 'create_goal' ? '🎯 View Goal'
+              : `▶ ${act.label || act.type}`;
         btn.addEventListener('click', () => executeAction(act));
         actionsRow.appendChild(btn);
       });
@@ -401,6 +550,10 @@
     }
     els.chatMessages.appendChild(bubble);
     document.getElementById('view-chat').scrollTop = document.getElementById('view-chat').scrollHeight;
+    if (log) {
+      state.chatLog.push({ role, text });
+      saveChatLog();
+    }
   };
 
   const sendMessage = async (rawText) => {
@@ -409,10 +562,11 @@
     if (!text && !img) return;
 
     if (state.plan.dailyLimit < 9999 && getTodayCount() >= state.plan.dailyLimit) {
-      addMessage('assistant', `💎 तुमची आजची ${state.plan.name} मर्यादा (${state.plan.dailyLimit} कमांड्स) पूर्ण झाली आहे. Unlimited वापरण्यासाठी **Plans** टॅबमधून Upgrade करा!`);
+      addMessage('assistant', `💎 तुमची आजची ${state.plan.name} मर्यादा (${state.plan.dailyLimit} कमांड्स) पूर्ण झाली आहे. Unlimited वापरण्यासाठी Plans टॅबमधून Upgrade करा!`);
       return;
     }
     incrementUsage();
+    awardXp(10);
 
     els.suggestions.classList.add('hidden');
     addMessage('user', img ? `🖼️ [${img.name}] ${text}` : text);
@@ -421,7 +575,7 @@
     els.imageFileInput.value = '';
     els.attachPreview.classList.add('hidden');
     els.orbHero.classList.add('thinking');
-    els.orbCaption.textContent = 'VYOMA is thinking & working...';
+    els.orbCaption.textContent = 'VYOMA v2.0 is thinking & acting...';
 
     try {
       const res = await fetch('/api/chat', {
@@ -430,6 +584,7 @@
         body: JSON.stringify({
           message: text,
           mode: state.mode,
+          memory: state.memory,
           previousInteractionId: state.previousInteractionId,
           ...(img ? { imageBase64: img.base64, imageMimeType: img.mimeType } : {})
         })
@@ -438,9 +593,8 @@
       if (!res.ok) throw new Error(data.error || 'Request failed');
 
       if (data.interactionId) state.previousInteractionId = data.interactionId;
-      const suffix = data.savedFiles?.length ? `\n\n⚡ Saved to Studio: ${data.savedFiles.join(', ')}` : '';
-      addMessage('assistant', `${data.reply}${suffix}`, data.actions || []);
-      speak(data.reply);
+      const notes = [];
+      if (data.savedFiles?.length) notes.push(`⚡ Studio: ${data.savedFiles.join(', ')}`);
 
       (data.actions || []).forEach((act) => {
         if (act.type === 'set_timer') startTimer(Number(act.value) || 300);
@@ -454,12 +608,33 @@
           saveTasks();
           renderTasks();
         }
+        if (act.type === 'create_goal' && act.value) {
+          const steps = String(act.extra || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .map((t) => ({ text: t, done: false }));
+          state.goals.unshift({ id: Date.now(), title: act.value, steps: steps.length ? steps : [{ text: 'Start Step 1', done: false }] });
+          saveGoals();
+          renderGoals();
+          notes.push(`🎯 Goal saved: ${act.value}`);
+        }
+        if (act.type === 'save_memory' && act.value && !state.memory.includes(act.value)) {
+          state.memory.unshift(act.value);
+          saveMemory();
+          renderMemory();
+          notes.push(`🧠 Remembered: ${act.value}`);
+        }
       });
+
+      const suffix = notes.length ? `\n\n${notes.join('\n')}` : '';
+      addMessage('assistant', `${data.reply}${suffix}`, data.actions || []);
+      speak(data.reply);
     } catch (err) {
       addMessage('assistant', `⚠️ Error: ${err.message}`);
     } finally {
       els.orbHero.classList.remove('thinking');
-      els.orbCaption.textContent = 'Tap the orb to speak, attach a photo, or build an app';
+      els.orbCaption.textContent = 'Tap the orb to speak, attach a photo, build code, or plan a goal';
     }
   };
 
@@ -506,7 +681,7 @@
       btn.textContent = t.done ? 'Delete' : 'Done';
       btn.addEventListener('click', () => {
         if (t.done) state.tasks = state.tasks.filter((x) => x.id !== t.id);
-        else t.done = true;
+        else { t.done = true; awardXp(15); }
         saveTasks();
         renderTasks();
       });
@@ -570,24 +745,31 @@
   document.querySelectorAll('.action-card').forEach((card) =>
     card.addEventListener('click', async () => {
       const kind = card.dataset.action;
-      if (kind === 'call') {
-        const phone = prompt('Enter phone number:');
-        if (phone) executeAction({ type: 'call_number', value: phone });
-      } else if (kind === 'whatsapp') {
-        const phone = prompt('Phone with country code (or leave blank):');
-        const msg = prompt('Message:');
-        if (msg !== null) executeAction({ type: 'whatsapp', value: phone || '', extra: msg });
-      } else if (kind === 'maps') {
-        const place = prompt('Where to navigate?');
-        if (place) executeAction({ type: 'open_maps', value: place });
-      } else if (kind === 'youtube') {
-        const q = prompt('Search YouTube:');
-        if (q) executeAction({ type: 'open_url', value: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` });
+      if (kind === 'search') {
+        const q = prompt('Search the web with VYOMA:');
+        if (!q) return;
+        switchTab('chat');
+        addMessage('user', `🔍 Search: ${q}`);
+        try {
+          const r = await fetch('/api/tools/web-search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: q })
+          });
+          const data = await r.json();
+          const summary = data.results?.length
+            ? data.results.map((x) => `• ${x.snippet}`).join('\n')
+            : 'No instant results found. Opening Google Search!';
+          addMessage('assistant', summary, [{ type: 'web_search', label: `Open Google: ${q}`, value: q }]);
+          awardXp(5);
+        } catch (e) {
+          addMessage('assistant', `⚠️ ${e.message}`);
+        }
       } else if (kind === 'summarize') {
         const url = prompt('Paste webpage URL (https://...):');
         if (!url) return;
         switchTab('chat');
-        addMessage('user', `Summarize: ${url}`);
+        addMessage('user', `🌍 Summarize: ${url}`);
         try {
           const r = await fetch('/api/tools/fetch-url', {
             method: 'POST',
@@ -600,6 +782,19 @@
         } catch (e) {
           addMessage('assistant', `⚠️ ${e.message}`);
         }
+      } else if (kind === 'call') {
+        const phone = prompt('Enter phone number:');
+        if (phone) executeAction({ type: 'call_number', value: phone });
+      } else if (kind === 'whatsapp') {
+        const phone = prompt('Phone with country code (or leave blank):');
+        const msg = prompt('Message:');
+        if (msg !== null) executeAction({ type: 'whatsapp', value: phone || '', extra: msg });
+      } else if (kind === 'maps') {
+        const place = prompt('Where to navigate?');
+        if (place) executeAction({ type: 'open_maps', value: place });
+      } else if (kind === 'youtube') {
+        const q = prompt('Search YouTube:');
+        if (q) executeAction({ type: 'open_url', value: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` });
       } else if (kind === 'email') {
         const to = prompt('Recipient email:');
         const subject = prompt('Subject:');
@@ -607,13 +802,6 @@
       } else if (kind === 'timer') {
         const mins = prompt('Timer (minutes):', '25');
         if (mins && Number(mins) > 0) startTimer(Number(mins) * 60);
-      } else if (kind === 'share') {
-        if (navigator.share) {
-          navigator.share({ title: 'VYOMA AI Agent', text: 'Check out VYOMA!', url: location.href }).catch(() => {});
-        } else {
-          navigator.clipboard?.writeText(location.href);
-          addMessage('assistant', 'Link copied!');
-        }
       }
     })
   );
@@ -635,7 +823,15 @@
     renderNotes();
   });
 
+  renderXp();
+  renderGoals();
+  renderMemory();
   renderTasks();
   renderNotes();
-  addMessage('assistant', 'नमस्कार! मी VYOMA आहे — तुमचा Autonomous AI Agent! मी मराठी, हिंदी आणि इंग्लिशमध्ये कोड/वेबपेज तयार करू शकतो (⚡ Studio), फोटो वाचून प्रश्न सोडवू शकतो (📎 Vision), वेबपेज सारांश देऊ शकतो, आणि Voice / Mobile Actions करू शकतो!');
+  addMessage(
+    'assistant',
+    'नमस्कार! मी VYOMA v2.0 आहे — तुमचा Autonomous AI Agent! आता माझ्याकडे ⚡ Studio + JS Code Runner, Live HTML Preview, 📎 Vision AI, 🔍 Live Web Search, 🎯 Goal Roadmap Planner, 🧠 Long-Term Memory, आणि 🔥 Daily Streak & XP आहे!',
+    [],
+    false
+  );
 })();

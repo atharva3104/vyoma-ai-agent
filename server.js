@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 
@@ -42,13 +43,13 @@ const safeResolveWorkspacePath = (relPath) => {
 
 const MODE_INSTRUCTIONS = {
   general:
-    'You are VYOMA, an autonomous, futuristic, all-in-one AI Agent (like Antigravity + JARVIS) built for everyone: students, developers, job professionals, business owners, and everyday mobile users. Reply clearly in the user’s language (Marathi, Hindi, or English).',
+    'You are VYOMA v2.0, an autonomous, futuristic, all-in-one AI Agent (like Antigravity + JARVIS) built for everyone: students, developers, job professionals, creators, and everyday mobile users. Reply clearly in the user’s language (Marathi, Hindi, or English).',
   coder:
-    'You are VYOMA in Coder & Builder Mode (like an autonomous coding agent). Write complete, clean, working code. Whenever you create a file (HTML/CSS/JS/Python/Markdown), include a `write_file` action with `value` as the filename (e.g. `portfolio.html`) and `extra` as the FULL file content so the user can save, download, and live-preview it instantly in VYOMA Studio!',
+    'You are VYOMA in Coder & Builder Mode. Write complete, clean, working code. Whenever you create a file (HTML/CSS/JS/Python/Markdown), include a `write_file` action with `value` as the filename (e.g. `app.html` or `demo.js`) and `extra` as the FULL file content so the user can save, run, download, and live-preview it in VYOMA Studio!',
   student:
-    'You are VYOMA in Student Mode: a calm, encouraging tutor and study planner. Break topics into simple steps, analyze homework photos, create exam plans, flashcards, notes, and solve math/coding problems in the user’s language.',
+    'You are VYOMA in Student Mode: a motivating tutor, exam strategist, and homework photo solver. Break hard topics into simple steps, build study plans, and create interactive goal plans when asked.',
   job:
-    'You are VYOMA in Job & Office Mode: a sharp executive assistant. Write polished emails, resume bullets, interview prep answers, meeting summaries, Excel/SQL formulas, and productivity plans.',
+    'You are VYOMA in Job & Office Mode: a sharp executive assistant. Write polished emails, resume bullet points, interview answers, meeting summaries, SQL/Excel formulas, and career roadmaps.',
   mobile:
     'You are VYOMA in Mobile Action Mode: a fast voice-first assistant focused on executing permission-based device actions (calling, WhatsApp, Maps, YouTube, email drafts, reminders, notes, timers, web search).'
 };
@@ -56,19 +57,21 @@ const MODE_INSTRUCTIONS = {
 const SYSTEM_BASE = `
 Always respond with valid JSON ONLY (no markdown fences, no extra text outside JSON) using this exact shape:
 {
-  "reply": "Clear, natural, helpful answer for the user (suitable for speaking aloud when short).",
+  "reply": "Clear, natural, helpful answer for the user.",
   "actions": [
     {
-      "type": "open_url" | "call_number" | "whatsapp" | "add_note" | "add_reminder" | "web_search" | "compose_email" | "open_maps" | "set_timer" | "write_file" | "read_file" | "list_files" | "fetch_url",
+      "type": "open_url" | "call_number" | "whatsapp" | "add_note" | "add_reminder" | "web_search" | "compose_email" | "open_maps" | "set_timer" | "write_file" | "list_files" | "create_goal" | "save_memory",
       "label": "Human readable button label",
-      "value": "Primary value (URL, phone, note text, search query, filename, or seconds for timer)",
-      "extra": "Optional secondary text (WhatsApp message, reminder time, email subject, or FULL file content for write_file)"
+      "value": "Primary value (URL, phone, note text, search query, filename, goal title, memory text, or seconds for timer)",
+      "extra": "Optional secondary text (WhatsApp message, reminder time, email subject, FULL file content for write_file, or '|' separated steps for create_goal)"
     }
   ]
 }
 Rules:
-- When the user asks to create/build a webpage, app, script, resume template, or document, emit a ` + '`write_file`' + ` action with a clean filename in ` + '`value`' + ` and the complete code/text in ` + '`extra`' + `.
-- Never pretend you silently accessed private OTPs, passwords, or restricted OS data. Only trigger permission-based actions the user requested.
+- When the user asks to create/build a webpage, script, resume, or document, emit ` + '`write_file`' + ` with filename in ` + '`value`' + ` and complete code/text in ` + '`extra`' + `.
+- When the user asks for a roadmap / multi-step plan / big goal (e.g. "MPSC plan", "learn Python in 30 days"), emit ` + '`create_goal`' + ` with the goal title in ` + '`value`' + ` and 4-8 concise steps separated by ` + '`|`' + ` in ` + '`extra`' + `.
+- When the user shares a lasting personal fact or preference (name, college, job, exam, city), emit ` + '`save_memory`' + ` so VYOMA remembers it forever.
+- Never pretend you silently accessed private OTPs, passwords, or restricted OS data.
 - If no action is needed, return "actions": [].
 `;
 
@@ -78,13 +81,13 @@ const SUBSCRIPTION_PLANS = [
     name: 'Free Starter',
     price: 0,
     period: 'forever',
-    dailyLimit: 15,
+    dailyLimit: 20,
     badge: 'Free',
     features: [
-      '15 AI agent commands / day',
+      '20 AI agent commands / day',
       'Voice (Marathi / Hindi / English)',
-      'Notes, Timers, Reminders & Mobile Actions',
-      'Basic VYOMA Studio (Workspace)'
+      'Notes, Reminders, Goals & Streak XP',
+      'VYOMA Studio + Safe JS Runner'
     ]
   },
   {
@@ -92,13 +95,13 @@ const SUBSCRIPTION_PLANS = [
     name: 'Student Pass',
     price: 49,
     period: 'month',
-    dailyLimit: 250,
+    dailyLimit: 300,
     badge: 'Popular for Students',
     features: [
-      '250 AI commands / day',
+      '300 AI commands / day',
       'Homework Photo Solver (Vision AI)',
-      'Exam Study Plans & Smart Notes',
-      'Coding & Project Builder Studio'
+      'Goal Roadmap Planner & Exam Notes',
+      'Personal Long-Term Memory'
     ]
   },
   {
@@ -110,9 +113,9 @@ const SUBSCRIPTION_PLANS = [
     badge: 'Best Value',
     features: [
       'Unlimited AI Agent commands',
-      'All 5 Modes: General, Coder, Student, Job, Mobile',
-      'Full File Workspace & Live HTML Preview',
-      'Vision AI + URL Summarizer + Priority Speed'
+      'All 5 Modes + Studio Live Preview',
+      'JS Code Sandbox + Web Search + URL Reader',
+      'Vision AI + Memory + Priority Speed'
     ]
   },
   {
@@ -125,7 +128,7 @@ const SUBSCRIPTION_PLANS = [
     features: [
       'Everything in VYOMA Pro',
       'Full 12 months unlimited access',
-      'Early access to autonomous agent updates',
+      'Early access to new autonomous tools',
       'Best value for creators & power users'
     ]
   }
@@ -149,7 +152,6 @@ function parseJsonReply(rawText) {
   }
 }
 
-// Execute safe workspace writes returned by VYOMA
 function autoPersistFiles(actions) {
   const saved = [];
   for (const act of actions || []) {
@@ -175,10 +177,12 @@ app.get('/api/status', (_req, res) => {
   res.json({
     ok: true,
     name: 'VYOMA AI Agent',
+    version: '2.0.0',
     model: MODEL,
     geminiConfigured: hasApiKey(),
     razorpayConfigured: Boolean(PUBLIC_RAZORPAY_KEY_ID),
-    modes: Object.keys(MODE_INSTRUCTIONS)
+    modes: Object.keys(MODE_INSTRUCTIONS),
+    tools: ['workspace', 'live_preview', 'js_sandbox', 'web_search', 'url_reader', 'vision', 'goals', 'memory']
   });
 });
 
@@ -204,8 +208,7 @@ app.get('/api/workspace/read', (req, res) => {
   try {
     const { full, cleaned } = safeResolveWorkspacePath(req.query.name);
     if (!fs.existsSync(full)) return res.status(404).json({ error: 'File not found' });
-    const content = fs.readFileSync(full, 'utf8');
-    res.json({ name: cleaned, content });
+    res.json({ name: cleaned, content: fs.readFileSync(full, 'utf8') });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -233,10 +236,67 @@ app.delete('/api/workspace/delete', (req, res) => {
   }
 });
 
-// Live HTML preview route for files inside workspace/
 app.use('/preview', express.static(WORKSPACE_DIR));
 
-// Public Webpage Summarizer / Reader
+// Safe Sandboxed JavaScript Runner (no fs/process/network access)
+app.post('/api/tools/run-js', (req, res) => {
+  const code = String(req.body?.code || '');
+  if (!code.trim()) return res.status(400).json({ error: 'Code is required.' });
+  const logs = [];
+  const sandbox = {
+    console: {
+      log: (...args) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
+      error: (...args) => logs.push('ERROR: ' + args.map(String).join(' '))
+    },
+    Math,
+    Date,
+    JSON,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean
+  };
+  try {
+    const context = vm.createContext(sandbox);
+    const result = vm.runInContext(code, context, { timeout: 1500 });
+    res.json({
+      ok: true,
+      logs,
+      result: result === undefined ? null : typeof result === 'object' ? JSON.stringify(result) : String(result)
+    });
+  } catch (e) {
+    res.json({ ok: false, logs, error: e.message });
+  }
+});
+
+// Live Web Search via DuckDuckGo Instant Answer API (free, no key needed)
+app.post('/api/tools/web-search', async (req, res) => {
+  try {
+    const query = String(req.body?.query || '').trim();
+    if (!query) return res.status(400).json({ error: 'Search query required.' });
+    const resp = await fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    const data = await resp.json();
+    const results = [];
+    if (data.AbstractText) {
+      results.push({ title: data.Heading || query, snippet: data.AbstractText, url: data.AbstractURL || '' });
+    }
+    for (const item of data.RelatedTopics || []) {
+      if (results.length >= 6) break;
+      if (item.Text && item.FirstURL) {
+        results.push({ title: item.Text.slice(0, 80), snippet: item.Text, url: item.FirstURL });
+      }
+    }
+    res.json({ ok: true, query, results });
+  } catch (e) {
+    res.status(500).json({ error: `Search failed: ${e.message}` });
+  }
+});
+
+// Public Webpage Reader / Summarizer
 app.post('/api/tools/fetch-url', async (req, res) => {
   try {
     const url = String(req.body?.url || '').trim();
@@ -258,7 +318,7 @@ app.post('/api/tools/fetch-url', async (req, res) => {
   }
 });
 
-// Main AI Agent Chat (supports text + Vision image attachment!)
+// Main AI Agent Chat (Text + Vision + Personal Long-Term Memory!)
 app.post('/api/chat', async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
@@ -266,6 +326,7 @@ app.post('/api/chat', async (req, res) => {
     const previousInteractionId = req.body?.previousInteractionId || undefined;
     const imageBase64 = req.body?.imageBase64 || null;
     const imageMimeType = req.body?.imageMimeType || 'image/jpeg';
+    const memory = Array.isArray(req.body?.memory) ? req.body.memory.slice(0, 20) : [];
 
     if (!message && !imageBase64) {
       return res.status(400).json({ error: 'Message or image is required.' });
@@ -274,12 +335,16 @@ app.post('/api/chat', async (req, res) => {
     const client = getClient();
     if (!client) {
       return res.json({
-        reply: 'सध्या Demo Mode सुरू आहे. .env मध्ये GEMINI_API_KEY टाकून VYOMA AI चालू करा.',
+        reply: 'सध्या Demo Mode सुरू आहे. .env मध्ये GEMINI_API_KEY टाकून VYOMA v2.0 चालू करा.',
         actions: [],
         demo: true,
         interactionId: null
       });
     }
+
+    const memoryBlock = memory.length
+      ? `\nUser's saved personal memory (use naturally when helpful):\n- ${memory.join('\n- ')}\n`
+      : '';
 
     const inputPayload = imageBase64
       ? [
@@ -290,7 +355,7 @@ app.post('/api/chat', async (req, res) => {
 
     const interaction = await client.interactions.create({
       model: MODEL,
-      system_instruction: `${MODE_INSTRUCTIONS[mode]}\n${SYSTEM_BASE}`,
+      system_instruction: `${MODE_INSTRUCTIONS[mode]}${memoryBlock}\n${SYSTEM_BASE}`,
       input: inputPayload,
       ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {})
     });
@@ -319,7 +384,7 @@ app.get('*', (_req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`⚡ VYOMA AI Agent running at http://localhost:${PORT}`);
+  console.log(`⚡ VYOMA AI Agent v2.0 running at http://localhost:${PORT}`);
   console.log(
     hasApiKey()
       ? `✅ Gemini API connected (model: ${MODEL})`
